@@ -1,0 +1,6 @@
+{
+  "name": "ART MOMENT – Wedding Management System",
+  "description": "نظام إدارة طلبات باقات الزواج وتوزيع المهام والمستحقات المالية لفريق الإنتاج",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

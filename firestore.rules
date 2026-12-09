@@ -1,0 +1,646 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Primitives & RBAC Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isEmailVerified() && ('email' in request.auth.token) && request.auth.token.email == 'h.alsalem1413@gmail.com';
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function getUserDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isAdminUserDoc(u) {
+      return u.role == 'admin' && u.status == 'active';
+    }
+
+    function isStaffUserDoc(u) {
+      return u.status == 'active' && (u.role == 'employee' || u.role == 'freelancer');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdminEmail() ||
+        (userDocExists(request.auth.uid) && isAdminUserDoc(getUserDoc(request.auth.uid)))
+      );
+    }
+
+    function isActiveStaffRead() {
+      return isSignedIn() &&
+        userDocExists(request.auth.uid) &&
+        isStaffUserDoc(getUserDoc(request.auth.uid));
+    }
+
+    function isActiveStaffWrite() {
+      return isEmailVerified() &&
+        userDocExists(request.auth.uid) &&
+        isStaffUserDoc(getUserDoc(request.auth.uid));
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (No existing() or diff() inside)
+    // ---------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll([
+        'uid', 'fullName', 'username', 'email', 'phone',
+        'role', 'specialty', 'status', 'joinedDate', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'fullName', 'username', 'email', 'phone',
+        'role', 'specialty', 'status', 'joinedDate', 'inviteId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      isNonEmptyString(data.fullName, 2, 120) &&
+      isNonEmptyString(data.username, 2, 60) &&
+      isNonEmptyString(data.email, 3, 180) &&
+      isNonEmptyString(data.phone, 5, 30) &&
+      (data.role in ['admin', 'employee', 'freelancer']) &&
+      isNonEmptyString(data.specialty, 2, 80) &&
+      (data.status in ['active', 'suspended']) &&
+      isNonEmptyString(data.joinedDate, 8, 30) &&
+      (!( 'inviteId' in data ) || isValidId(data.inviteId)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll([
+        'email', 'fullName', 'username', 'phone', 'role',
+        'specialty', 'status', 'joinedDate', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'email', 'fullName', 'username', 'phone', 'role',
+        'specialty', 'status', 'joinedDate', 'claimedByUid', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isNonEmptyString(data.email, 3, 180) &&
+      isNonEmptyString(data.fullName, 2, 120) &&
+      isNonEmptyString(data.username, 2, 60) &&
+      isNonEmptyString(data.phone, 5, 30) &&
+      (data.role in ['employee', 'freelancer']) &&
+      isNonEmptyString(data.specialty, 2, 80) &&
+      (data.status in ['active', 'suspended']) &&
+      isNonEmptyString(data.joinedDate, 8, 30) &&
+      isOptionalString(data, 'claimedByUid', 128) &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidStaffDirectory(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'role', 'specialty', 'status', 'updatedAt']) &&
+      data.keys().hasOnly(['uid', 'fullName', 'role', 'specialty', 'status', 'updatedAt']) &&
+      isValidId(data.uid) &&
+      isNonEmptyString(data.fullName, 2, 120) &&
+      (data.role in ['admin', 'employee', 'freelancer']) &&
+      isNonEmptyString(data.specialty, 2, 80) &&
+      (data.status in ['active', 'suspended']) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'createdBy', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly(['fullName', 'phone', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+      isNonEmptyString(data.fullName, 2, 120) &&
+      isNonEmptyString(data.phone, 5, 30) &&
+      isOptionalString(data, 'notes', 1000) &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWeddingOrder(data) {
+      return data.keys().hasAll([
+        'orderNumber', 'customerId', 'customerName', 'customerPhone', 'groomName',
+        'eventType', 'weddingDate', 'weddingTime', 'eventLocation', 'packageType',
+        'packageTotal', 'clientPaidAmount', 'clientRemainingAmount',
+        'agreedDeliveryDate', 'agreedDeliveryTime', 'clientDeliveryStatus',
+        'orderStatus', 'totalTasksCount', 'approvedTasksCount', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderNumber', 'customerId', 'customerName', 'customerPhone', 'groomName', 'brideName',
+        'eventType', 'weddingDate', 'weddingTime', 'eventLocation', 'packageType', 'packageDescription',
+        'packageTotal', 'clientPaidAmount', 'clientRemainingAmount',
+        'agreedDeliveryDate', 'agreedDeliveryTime', 'adminNotes', 'clientDeliveryStatus',
+        'actualClientDeliveryDate', 'actualClientDeliveryTime', 'clientDeliveryResponsible',
+        'clientDeliveryNotes', 'orderStatus', 'totalTasksCount', 'approvedTasksCount',
+        'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isNonEmptyString(data.orderNumber, 4, 30) &&
+      data.orderNumber.matches('^AM-[0-9]{4,}$') &&
+      isValidId(data.customerId) &&
+      isNonEmptyString(data.customerName, 2, 120) &&
+      isNonEmptyString(data.customerPhone, 5, 30) &&
+      isNonEmptyString(data.groomName, 2, 120) &&
+      isOptionalString(data, 'brideName', 120) &&
+      isNonEmptyString(data.eventType, 2, 80) &&
+      isNonEmptyString(data.weddingDate, 8, 20) &&
+      isNonEmptyString(data.weddingTime, 3, 20) &&
+      isNonEmptyString(data.eventLocation, 2, 200) &&
+      isNonEmptyString(data.packageType, 2, 120) &&
+      isOptionalString(data, 'packageDescription', 2000) &&
+      data.packageTotal is number && data.packageTotal >= 0 &&
+      data.clientPaidAmount is number && data.clientPaidAmount >= 0 &&
+      data.clientRemainingAmount is number && data.clientRemainingAmount >= 0 &&
+      isNonEmptyString(data.agreedDeliveryDate, 8, 20) &&
+      isNonEmptyString(data.agreedDeliveryTime, 3, 20) &&
+      isOptionalString(data, 'adminNotes', 2000) &&
+      (data.clientDeliveryStatus in ['not_delivered', 'ready_for_delivery', 'delivered']) &&
+      isOptionalString(data, 'actualClientDeliveryDate', 20) &&
+      isOptionalString(data, 'actualClientDeliveryTime', 20) &&
+      isOptionalString(data, 'clientDeliveryResponsible', 120) &&
+      isOptionalString(data, 'clientDeliveryNotes', 1500) &&
+      (data.orderStatus in ['new', 'in_progress', 'ready_for_client', 'completed']) &&
+      data.totalTasksCount is number && data.totalTasksCount >= 0 &&
+      data.approvedTasksCount is number && data.approvedTasksCount >= 0 &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOrderCounter(data) {
+      return data.keys().hasAll(['nextNumber', 'updatedAt']) &&
+      data.keys().hasOnly(['nextNumber', 'updatedAt']) &&
+      data.nextNumber is number &&
+      data.nextNumber >= 1 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+        'orderId', 'orderNumber', 'groomName', 'eventType', 'packageType',
+        'weddingDate', 'weddingTime', 'eventLocation', 'clientDeliveryDate', 'clientDeliveryTime',
+        'taskType', 'assigneeId', 'assigneeName', 'assigneeRole', 'assignedDate', 'startDate',
+        'dueDate', 'dueTime', 'agreedAmount', 'paidAmount', 'remainingAmount', 'paymentStatus',
+        'status', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderId', 'orderNumber', 'groomName', 'eventType', 'packageType',
+        'weddingDate', 'weddingTime', 'eventLocation', 'clientDeliveryDate', 'clientDeliveryTime',
+        'taskType', 'assigneeId', 'assigneeName', 'assigneeRole', 'description',
+        'assignedDate', 'startDate', 'dueDate', 'dueTime',
+        'agreedAmount', 'paidAmount', 'remainingAmount', 'paymentStatus', 'status',
+        'adminNotes', 'assigneeNotes', 'actualDeliveryDate', 'actualDeliveryTime', 'revisionNote',
+        'receivedAtServer', 'startedAtServer', 'deliveredAtServer', 'approvedAtServer',
+        'revisionRequestedAtServer', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.orderId) &&
+      isNonEmptyString(data.orderNumber, 4, 30) &&
+      isNonEmptyString(data.groomName, 2, 120) &&
+      isNonEmptyString(data.eventType, 2, 80) &&
+      isNonEmptyString(data.packageType, 2, 120) &&
+      isNonEmptyString(data.weddingDate, 8, 20) &&
+      isNonEmptyString(data.weddingTime, 3, 20) &&
+      isNonEmptyString(data.eventLocation, 2, 200) &&
+      isNonEmptyString(data.clientDeliveryDate, 8, 20) &&
+      isNonEmptyString(data.clientDeliveryTime, 3, 20) &&
+      isNonEmptyString(data.taskType, 2, 100) &&
+      isValidId(data.assigneeId) &&
+      isNonEmptyString(data.assigneeName, 2, 120) &&
+      (data.assigneeRole in ['employee', 'freelancer']) &&
+      isOptionalString(data, 'description', 2000) &&
+      isNonEmptyString(data.assignedDate, 8, 20) &&
+      isNonEmptyString(data.startDate, 8, 20) &&
+      isNonEmptyString(data.dueDate, 8, 20) &&
+      isNonEmptyString(data.dueTime, 3, 20) &&
+      data.agreedAmount is number && data.agreedAmount >= 0 &&
+      data.paidAmount is number && data.paidAmount >= 0 &&
+      data.remainingAmount is number && data.remainingAmount >= 0 &&
+      (data.paymentStatus in ['unpaid', 'partial', 'paid']) &&
+      (data.status in ['new', 'received', 'in_progress', 'awaiting_review', 'needs_revision', 'approved']) &&
+      isOptionalString(data, 'adminNotes', 2000) &&
+      isOptionalString(data, 'assigneeNotes', 2000) &&
+      isOptionalString(data, 'actualDeliveryDate', 20) &&
+      isOptionalString(data, 'actualDeliveryTime', 20) &&
+      isOptionalString(data, 'revisionNote', 1500) &&
+      isOptionalString(data, 'receivedAtServer', 40) &&
+      isOptionalString(data, 'startedAtServer', 40) &&
+      isOptionalString(data, 'deliveredAtServer', 40) &&
+      isOptionalString(data, 'approvedAtServer', 40) &&
+      isOptionalString(data, 'revisionRequestedAtServer', 40) &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidDelivery(data) {
+      return data.keys().hasAll([
+        'orderId', 'orderNumber', 'taskId', 'taskType', 'assigneeId',
+        'assigneeName', 'action', 'riyadhTimestamp', 'actorId', 'actorName', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderId', 'orderNumber', 'taskId', 'taskType', 'assigneeId',
+        'assigneeName', 'action', 'actualDeliveryDate', 'actualDeliveryTime',
+        'riyadhTimestamp', 'notes', 'newDueDate', 'newDueTime', 'actorId', 'actorName', 'createdAt'
+      ]) &&
+      isValidId(data.orderId) &&
+      isNonEmptyString(data.orderNumber, 4, 30) &&
+      isValidId(data.taskId) &&
+      isNonEmptyString(data.taskType, 2, 100) &&
+      isValidId(data.assigneeId) &&
+      isNonEmptyString(data.assigneeName, 2, 120) &&
+      (data.action in ['submitted', 'approved', 'revision_requested']) &&
+      isOptionalString(data, 'actualDeliveryDate', 20) &&
+      isOptionalString(data, 'actualDeliveryTime', 20) &&
+      isNonEmptyString(data.riyadhTimestamp, 5, 50) &&
+      isOptionalString(data, 'notes', 1500) &&
+      isOptionalString(data, 'newDueDate', 20) &&
+      isOptionalString(data, 'newDueTime', 20) &&
+      isValidId(data.actorId) &&
+      isNonEmptyString(data.actorName, 2, 120) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+        'receiptNumber', 'entryType', 'orderId', 'orderNumber', 'taskId', 'taskType',
+        'recipientId', 'recipientName', 'recipientRole', 'amount', 'paymentDate',
+        'paymentTime', 'paymentMethod', 'approvedById', 'approvedByName', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'receiptNumber', 'entryType', 'relatedPaymentId', 'orderId', 'orderNumber', 'taskId', 'taskType',
+        'recipientId', 'recipientName', 'recipientRole', 'amount', 'paymentDate',
+        'paymentTime', 'paymentMethod', 'transferReference', 'notes',
+        'approvedById', 'approvedByName', 'createdAt'
+      ]) &&
+      isNonEmptyString(data.receiptNumber, 4, 40) &&
+      (data.entryType in ['disbursement', 'reversal']) &&
+      isOptionalString(data, 'relatedPaymentId', 128) &&
+      isValidId(data.orderId) &&
+      isNonEmptyString(data.orderNumber, 4, 30) &&
+      isValidId(data.taskId) &&
+      isNonEmptyString(data.taskType, 2, 100) &&
+      isValidId(data.recipientId) &&
+      isNonEmptyString(data.recipientName, 2, 120) &&
+      (data.recipientRole in ['employee', 'freelancer']) &&
+      data.amount is number &&
+      ((data.entryType == 'disbursement' && data.amount > 0) || (data.entryType == 'reversal' && data.amount < 0)) &&
+      isNonEmptyString(data.paymentDate, 8, 20) &&
+      isNonEmptyString(data.paymentTime, 3, 20) &&
+      isNonEmptyString(data.paymentMethod, 2, 60) &&
+      isOptionalString(data, 'transferReference', 100) &&
+      isOptionalString(data, 'notes', 1000) &&
+      isValidId(data.approvedById) &&
+      isNonEmptyString(data.approvedByName, 2, 120) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+        'actorId', 'actorName', 'actorRole', 'actionType', 'summary', 'riyadhTimestamp', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'actorId', 'actorName', 'actorRole', 'actionType', 'orderId', 'orderNumber',
+        'taskId', 'taskTitle', 'summary', 'previousValues', 'newValues', 'riyadhTimestamp', 'createdAt'
+      ]) &&
+      isValidId(data.actorId) &&
+      isNonEmptyString(data.actorName, 2, 120) &&
+      (data.actorRole in ['admin', 'employee', 'freelancer']) &&
+      isNonEmptyString(data.actionType, 2, 60) &&
+      isOptionalString(data, 'orderId', 128) &&
+      isOptionalString(data, 'orderNumber', 30) &&
+      isOptionalString(data, 'taskId', 128) &&
+      isOptionalString(data, 'taskTitle', 150) &&
+      isNonEmptyString(data.summary, 2, 500) &&
+      isOptionalString(data, 'previousValues', 2000) &&
+      isOptionalString(data, 'newValues', 2000) &&
+      isNonEmptyString(data.riyadhTimestamp, 5, 50) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'studioName', 'specialties', 'taskTypes', 'packageTypes', 'paymentMethods', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'studioName', 'specialties', 'taskTypes', 'packageTypes', 'paymentMethods', 'updatedAt'
+      ]) &&
+      isNonEmptyString(data.studioName, 2, 120) &&
+      data.specialties is list && data.specialties.size() > 0 && data.specialties.size() <= 30 && data.specialties[0] is string &&
+      data.taskTypes is list && data.taskTypes.size() > 0 && data.taskTypes.size() <= 30 && data.taskTypes[0] is string &&
+      data.packageTypes is list && data.packageTypes.size() > 0 && data.packageTypes.size() <= 30 && data.packageTypes[0] is string &&
+      data.paymentMethods is list && data.paymentMethods.size() > 0 && data.paymentMethods.size() <= 20 && data.paymentMethods[0] is string &&
+      data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+
+    // 1. /users/{userId}
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin();
+
+      // Strictly closed registration: only Admin, Bootstrapped Admin Email, or Verified Invite Holder
+      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && isBootstrappedAdminEmail() && incoming().uid == request.auth.uid && incoming().role == 'admin' && incoming().status == 'active') ||
+          (
+            isOwner(userId) &&
+            isEmailVerified() &&
+            ('inviteId' in incoming()) &&
+            exists(/databases/$(database)/documents/invites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.email == request.auth.token.email &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.status == 'active' &&
+            incoming().uid == request.auth.uid &&
+            incoming().email == request.auth.token.email &&
+            incoming().role == get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.role &&
+            incoming().specialty == get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.specialty &&
+            incoming().status == 'active'
+          )
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && isEmailVerified() &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']) &&
+           incoming().role == existing().role &&
+           incoming().status == existing().status &&
+           incoming().specialty == existing().specialty &&
+           incoming().email == existing().email)
+        );
+
+      allow delete: if false;
+    }
+
+    // 2. /invites/{inviteId}
+    match /invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isAdmin() ||
+        (isEmailVerified() && existing().email == request.auth.token.email)
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() && isValidId(inviteId) && isValidInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(inviteId) && isValidInvite(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isEmailVerified() &&
+           existing().email == request.auth.token.email &&
+           existing().status == 'active' &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt']) &&
+           incoming().claimedByUid == request.auth.uid)
+        );
+
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    // 3. /staffDirectory/{userId}
+    match /staffDirectory/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) && isValidStaffDirectory(incoming()) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && isBootstrappedAdminEmail() && incoming().uid == request.auth.uid && incoming().role == 'admin') ||
+          (isOwner(userId) && isEmailVerified() &&
+           existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+           incoming().uid == request.auth.uid &&
+           incoming().role == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role &&
+           incoming().specialty == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.specialty)
+        );
+
+      allow update: if isAdmin() && isValidId(userId) && isValidStaffDirectory(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 4. /customers/{customerId} (Admin Only PII)
+    match /customers/{customerId} {
+      allow get, delete: if isAdmin() && isValidId(customerId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() && isValidId(customerId) && isValidCustomer(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(customerId) && isValidCustomer(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+    }
+
+    // 5. /weddingOrders/{orderId} (Admin Only)
+    match /weddingOrders/{orderId} {
+      allow get, delete: if isAdmin() && isValidId(orderId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() && isValidId(orderId) && isValidWeddingOrder(incoming()) &&
+        existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId)) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(orderId) && isValidWeddingOrder(incoming()) &&
+        incoming().orderNumber == existing().orderNumber &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+    }
+
+    // 6. /counters/{counterId}
+    match /counters/{counterId} {
+      allow get: if isAdmin() && isValidId(counterId);
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin() && isValidId(counterId) && isValidOrderCounter(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 7. /tasks/{taskId}
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && (
+        isAdmin() ||
+        (isActiveStaffRead() && existing().assigneeId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isActiveStaffRead() && resource.data.assigneeId == request.auth.uid
+      );
+
+      allow create: if isAdmin() && isValidId(taskId) && isValidTask(incoming()) &&
+        existsAfter(/databases/$(database)/documents/weddingOrders/$(incoming().orderId)) &&
+        exists(/databases/$(database)/documents/users/$(incoming().assigneeId)) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Action-Based Update Pattern with Tiered Identity & Terminal State Lock
+      allow update: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) &&
+        incoming().orderId == existing().orderId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) &&
+        isActiveStaffWrite() &&
+        existing().assigneeId == request.auth.uid &&
+        existing().status != 'approved' &&
+        incoming().status != 'approved' &&
+        incoming().orderId == existing().orderId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().agreedAmount == existing().agreedAmount &&
+        incoming().paidAmount == existing().paidAmount &&
+        incoming().remainingAmount == existing().remainingAmount &&
+        incoming().paymentStatus == existing().paymentStatus &&
+        incoming().assigneeId == existing().assigneeId &&
+        (
+          // Action 1a: Staff Receive Task
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'receivedAtServer', 'updatedAt'
+          ]) && incoming().status == 'received') ||
+          // Action 1b: Staff Start Task
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'startedAtServer', 'updatedAt'
+          ]) && incoming().status == 'in_progress') ||
+          // Action 1c: Staff Add / Update Operational Note
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'assigneeNotes', 'updatedAt'
+          ]) && incoming().status == existing().status) ||
+          // Action 2: Staff Submit Delivery
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'assigneeNotes', 'actualDeliveryDate', 'actualDeliveryTime', 'deliveredAtServer', 'updatedAt'
+          ]) && incoming().status == 'awaiting_review')
+        );
+
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    // 8. /deliveries/{deliveryId} (Append-only Audit of Submissions & Reviews)
+    match /deliveries/{deliveryId} {
+      allow get: if isValidId(deliveryId) && (
+        isAdmin() ||
+        (isActiveStaffRead() && existing().assigneeId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isActiveStaffRead() && resource.data.assigneeId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(deliveryId) && isValidDelivery(incoming()) &&
+        exists(/databases/$(database)/documents/tasks/$(incoming().taskId)) &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            isActiveStaffWrite() &&
+            incoming().assigneeId == request.auth.uid &&
+            incoming().actorId == request.auth.uid &&
+            incoming().action == 'submitted'
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // 9. /payments/{paymentId} (Immutable Append-Only Financial Ledger)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isAdmin() ||
+        (isActiveStaffRead() && existing().recipientId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isActiveStaffRead() && resource.data.recipientId == request.auth.uid
+      );
+
+      allow create: if isAdmin() && isValidId(paymentId) && isValidPayment(incoming()) &&
+        exists(/databases/$(database)/documents/tasks/$(incoming().taskId)) &&
+        exists(/databases/$(database)/documents/weddingOrders/$(incoming().orderId)) &&
+        incoming().approvedById == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 10. /activityLogs/{logId} (Immutable Append-Only Audit Trail)
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && (
+        isAdmin() ||
+        (isActiveStaffRead() && existing().actorId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isActiveStaffRead() && resource.data.actorId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(logId) && isValidActivityLog(incoming()) &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (isActiveStaffWrite() && incoming().actorId == request.auth.uid && incoming().actorRole != 'admin')
+        );
+
+      allow update, delete: if false;
+    }
+
+    // 11. /settings/{settingId}
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (isAdmin() || isActiveStaffRead());
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}
