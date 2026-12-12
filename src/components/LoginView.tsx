@@ -1,32 +1,50 @@
 import React, { useState } from 'react';
-import { Lock, Mail, ArrowRight, ShieldAlert, LogOut, CheckCircle2, Camera } from 'lucide-react';
+import {
+  Lock,
+  User as UserIcon,
+  ShieldAlert,
+  LogOut,
+  Camera,
+  Eye,
+  EyeOff,
+  Phone,
+  ShieldCheck,
+  UserCog,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginView() {
   const {
-    firebaseUser,
+    needsSetup,
     authError,
-    unauthorizedEmail,
     suspendedAccount,
-    signInWithGoogle,
-    signInWithEmail,
-    resetPassword,
+    bootstrapAdmin,
+    signInWithCredentials,
     logout,
   } = useAuth();
 
-  const [email, setEmail] = useState('');
+  // Login form state
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  // First-run admin setup state
+  const [adminFullName, setAdminFullName] = useState('');
+  const [adminPhone, setAdminPhone] = useState('');
+  const [adminUsername, setAdminUsername] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [resetMode, setResetMode] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
 
-  const handleEmailLogin = async (e: React.FormEvent) => {
+  const handleCredentialsLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
     setSubmitting(true);
     try {
-      await signInWithEmail(email, password);
+      await signInWithCredentials(username, password);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
     } finally {
@@ -34,46 +52,43 @@ export function LoginView() {
     }
   };
 
-  const handleGoogleLogin = async () => {
-    setLocalError(null);
-    setSubmitting(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleResetPassword = async (e: React.FormEvent) => {
+  const handleBootstrapAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    if (adminPassword.length < 6) {
+      setLocalError('يجب أن تتكون كلمة المرور من 6 أحرف أو أرقام على الأقل.');
+      return;
+    }
+    if (adminPassword !== adminConfirmPassword) {
+      setLocalError('كلمتا المرور غير متطابقتين.');
+      return;
+    }
     setSubmitting(true);
     try {
-      await resetPassword(email);
-      setResetSent(true);
+      await bootstrapAdmin({
+        fullName: adminFullName,
+        username: adminUsername,
+        phone: adminPhone,
+        password: adminPassword,
+      });
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'تعذر إرسال رابط استعادة كلمة المرور.');
+      setLocalError(err instanceof Error ? err.message : 'تعذر إنشاء حساب المدير.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (firebaseUser && (unauthorizedEmail || suspendedAccount)) {
+  if (suspendedAccount) {
     return (
       <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center p-6" dir="rtl">
         <div className="max-w-md w-full bg-white border border-[#E4E7EC] rounded-xl p-8 text-center">
           <div className="w-14 h-14 mx-auto mb-5 rounded-full bg-red-50 flex items-center justify-center text-red-700">
             <ShieldAlert className="w-7 h-7" />
           </div>
-          <h1 className="text-xl font-bold text-[#0B132B] mb-2">
-            {suspendedAccount ? 'تم إيقاف الحساب مؤقتاً' : 'الحساب غير مصرح له بالدخول'}
-          </h1>
+          <h1 className="text-xl font-bold text-[#0B132B] mb-2">تم إيقاف الحساب مؤقتاً</h1>
           <p className="text-sm text-slate-600 leading-relaxed mb-6">
-            {suspendedAccount
-              ? 'تم إيقاف هذا الحساب من قبل مدير النظام. جميع سجلاتك السابقة محفوظة، يرجى مراجعة الإدارة لإعادة التفعيل.'
-              : `البريد الإلكتروني (${unauthorizedEmail}) غير مسجل ضمن فريق عمل ART MOMENT. التسجيل العام مغلق ويتم إنشاء الحسابات من قبل المدير فقط.`}
+            تم إيقاف هذا الحساب من قبل مدير النظام. جميع سجلاتك السابقة محفوظة، يرجى مراجعة الإدارة
+            لإعادة التفعيل.
           </p>
           <button
             type="button"
@@ -81,7 +96,7 @@ export function LoginView() {
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#0B132B] text-white text-sm font-medium hover:bg-[#162246] transition-colors"
           >
             <LogOut className="w-4 h-4" />
-            تسجيل الخروج والمحاولة بحساب آخر
+            العودة لتسجيل الدخول بحساب آخر
           </button>
         </div>
       </div>
@@ -110,86 +125,171 @@ export function LoginView() {
             </div>
           </div>
 
-          {resetMode ? (
+          {needsSetup ? (
             <div>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetMode(false);
-                  setResetSent(false);
-                  setLocalError(null);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B132B] hover:text-[#C5A059] mb-5"
-              >
-                <ArrowRight className="w-3.5 h-3.5" />
-                العودة لتسجيل الدخول
-              </button>
-              <h2 className="text-xl font-bold text-[#0B132B] mb-1.5">استعادة كلمة المرور</h2>
-              <p className="text-sm text-slate-500 mb-6">
-                أدخل بريدك الإلكتروني المسجل لإرسال رابط تعيين كلمة مرور جديدة.
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9B7732] mb-2">
+                <ShieldCheck className="w-4 h-4" />
+                <span>التشغيل الأول للنظام — إعداد المدير الرئيسي</span>
+              </div>
+              <h2 className="text-xl font-bold text-[#0B132B] mb-1.5">
+                إنشاء حساب المدير العام
+              </h2>
+              <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+                أنشئ حساب المدير الرئيسي الآن للدخول مباشرة باسم المستخدم وكلمة المرور، وبعدها
+                يمكنك إضافة وتعديل وحذف حسابات الإداريين والموظفين من لوحة التحكم.
               </p>
 
-              {resetSent ? (
-                <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-start gap-2.5">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                  <span>تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني بنجاح.</span>
+              <form onSubmit={handleBootstrapAdmin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    الاسم الكامل للمدير *
+                  </label>
+                  <div className="relative">
+                    <UserCog className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={120}
+                      value={adminFullName}
+                      onChange={(e) => setAdminFullName(e.target.value)}
+                      placeholder="مثال: حسن السالم"
+                      className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
+                    />
+                  </div>
                 </div>
-              ) : (
-                <form onSubmit={handleResetPassword} className="space-y-4">
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    رقم الجوال *
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      minLength={5}
+                      maxLength={30}
+                      value={adminPhone}
+                      onChange={(e) => setAdminPhone(e.target.value)}
+                      placeholder="05XXXXXXXX"
+                      className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    اسم المستخدم للدخول *
+                  </label>
+                  <div className="relative">
+                    <UserIcon className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={40}
+                      autoComplete="username"
+                      value={adminUsername}
+                      onChange={(e) => setAdminUsername(e.target.value)}
+                      placeholder="admin"
+                      className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
+                      dir="ltr"
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    أحرف إنجليزية وأرقام أو (_) أو (-) فقط (3 أحرف فأكثر بدون مسافات).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      البريد الإلكتروني
+                      كلمة المرور *
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                      <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
                       <input
-                        type="email"
+                        type={showAdminPassword ? 'text' : 'password'}
                         required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="name@artmoment.sa"
-                        className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        placeholder="6 أحرف فأكثر"
+                        className="w-full pr-9 pl-9 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
                         dir="ltr"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminPassword(!showAdminPassword)}
+                        aria-label={showAdminPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      >
+                        {showAdminPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
                     </div>
                   </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      تأكيد كلمة المرور *
+                    </label>
+                    <input
+                      type={showAdminPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={adminConfirmPassword}
+                      onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                      placeholder="أعد كلمة المرور"
+                      className="w-full px-3.5 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
 
-                  {(localError || authError) && (
-                    <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                      {localError || authError}
-                    </div>
-                  )}
+                {(localError || authError) && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed">
+                    {localError || authError}
+                  </div>
+                )}
 
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full py-2.5 px-4 rounded-lg bg-[#0B132B] text-white text-sm font-semibold hover:bg-[#162246] disabled:opacity-50 transition-colors"
-                  >
-                    {submitting ? 'جاري الإرسال...' : 'إرسال رابط الاستعادة'}
-                  </button>
-                </form>
-              )}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#0B132B] text-white text-sm font-semibold hover:bg-[#162246] disabled:opacity-50 transition-colors"
+                >
+                  {submitting ? 'جاري التأسيس والدخول...' : 'تأسيس حساب المدير والدخول للنظام'}
+                </button>
+              </form>
             </div>
           ) : (
             <div>
               <h2 className="text-xl font-bold text-[#0B132B] mb-1.5">تسجيل الدخول إلى النظام</h2>
               <p className="text-sm text-slate-500 mb-6">
-                بوابة داخلية مخصصة لإدارة الاستوديو والمصورين وفريق المونتاج والتصميم.
+                أدخل اسم المستخدم وكلمة المرور المعتمدة من الإدارة للوصول إلى لوحة الإدارة أو بوابة
+                الموظفين.
               </p>
 
-              <form onSubmit={handleEmailLogin} className="space-y-4">
+              <form onSubmit={handleCredentialsLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    البريد الإلكتروني أو اسم المستخدم
+                    اسم المستخدم
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <UserIcon className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@domain.com"
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="ahmed_01"
                       className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
                       dir="ltr"
                     />
@@ -197,30 +297,29 @@ export function LoginView() {
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">كلمة المرور</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetMode(true);
-                        setLocalError(null);
-                      }}
-                      className="text-xs font-medium text-[#9B7732] hover:text-[#0B132B]"
-                    >
-                      استعادة كلمة المرور
-                    </button>
-                  </div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    كلمة المرور
+                  </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
                     <input
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       required
+                      autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
+                      className="w-full pr-10 pl-10 py-2.5 text-sm border border-[#E4E7EC] rounded-lg focus:outline-none focus:border-[#C5A059]"
                       dir="ltr"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
 
@@ -239,45 +338,9 @@ export function LoginView() {
                 </button>
               </form>
 
-              <div className="relative my-6">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-[#E4E7EC]" />
-                </div>
-                <div className="relative flex justify-center text-xs">
-                  <span className="bg-white px-3 text-slate-400">أو الدخول المعتمد عبر Google</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleGoogleLogin}
-                className="w-full py-2.5 px-4 rounded-lg border border-[#E4E7EC] bg-white text-[#0B132B] text-sm font-semibold hover:bg-[#F6F7F9] disabled:opacity-50 transition-colors flex items-center justify-center gap-2.5"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                  />
-                </svg>
-                تسجيل الدخول بحساب Google المعتمد
-              </button>
-
               <p className="mt-6 text-xs text-slate-500 text-center leading-relaxed">
-                التسجيل العام مغلق لحماية بيانات العملاء والمستحقات. يتم إنشاء حسابات الفريق من قبل
-                مدير النظام فقط.
+                الدخول يتم مباشرة عبر اسم المستخدم وكلمة المرور دون الحاجة لحساب Google. في حال
+                نسيان كلمة المرور، يرجى التواصل مع مدير النظام لإعادة تعيينها من لوحة الإدارة.
               </p>
             </div>
           )}

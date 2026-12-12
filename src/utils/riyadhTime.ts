@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { apiRequest } from './apiClient';
 
 export interface ServerRiyadhTime {
   date: string;
@@ -46,26 +46,11 @@ export function getLocalRiyadhNow(): ServerRiyadhTime {
 }
 
 /**
- * Fetches authoritative server time in Asia/Riyadh using the authenticated Firebase ID token.
+ * Fetches authoritative server time in Asia/Riyadh using the authenticated Bearer token.
  * Throws if the user is not authenticated or server verification fails.
  */
 export async function fetchAuthoritativeRiyadhTime(): Promise<ServerRiyadhTime> {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('المستخدم غير مسجل الدخول');
-  }
-  const token = await currentUser.getIdToken();
-  const response = await fetch('/api/time/riyadh', {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error('تعذر جلب التوقيت المعتمد من الخادم');
-  }
-  return (await response.json()) as ServerRiyadhTime;
+  return apiRequest<ServerRiyadhTime>('/api/time/riyadh', { method: 'GET' });
 }
 
 /**

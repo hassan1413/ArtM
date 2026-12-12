@@ -229,7 +229,7 @@ export const DEFAULT_PAYMENT_METHODS = [
 ];
 
 export const ROLE_LABELS: Record<UserRole, string> = {
-  admin: 'المدير العام',
+  admin: 'إداري / مدير',
   employee: 'موظف',
   freelancer: 'متعاون مستقل',
 };

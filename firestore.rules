@@ -68,7 +68,7 @@ service cloud.firestore {
     }
 
     function isActiveStaffWrite() {
-      return isEmailVerified() &&
+      return isSignedIn() &&
         userDocExists(request.auth.uid) &&
         isStaffUserDoc(getUserDoc(request.auth.uid));
     }
@@ -400,7 +400,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
-          (isOwner(userId) && isEmailVerified() &&
+          (isOwner(userId) && existing().status == 'active' &&
            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']) &&
            incoming().role == existing().role &&
            incoming().status == existing().status &&

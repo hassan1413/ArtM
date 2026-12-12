@@ -1,30 +1,31 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import {
-  GoogleAuthProvider,
-  User,
-  onAuthStateChanged,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-} from 'firebase/auth';
-import { auth, testConnection } from '../firebase';
 import { UserAccount } from '../types/models';
-import { resolveOrClaimUserProfile } from '../services/artMomentService';
+import {
+  apiRequest,
+  getAuthToken,
+  notifyStudioChanged,
+  setAuthToken,
+  setUnauthorizedHandler,
+} from '../utils/apiClient';
+import { isValidUsername, normalizeUsername } from '../utils/cryptoHelpers';
+
+export interface BootstrapAdminInput {
+  fullName: string;
+  username: string;
+  phone: string;
+  password: string;
+}
 
 interface AuthContextValue {
-  firebaseUser: User | null;
   profile: UserAccount | null;
   authReady: boolean;
+  needsSetup: boolean;
   authError: string | null;
-  unauthorizedEmail: string | null;
   suspendedAccount: boolean;
-  signInWithGoogle: () => Promise<void>;
-  signInWithEmail: (email: string, password: string) => Promise<void>;
-  resetPassword: (email: string) => Promise<void>;
-  resendVerification: () => Promise<void>;
-  reloadVerificationStatus: () => Promise<void>;
+  bootstrapAdmin: (input: BootstrapAdminInput) => Promise<void>;
+  signInWithCredentials: (identifier: string, password: string) => Promise<void>;
+  updateMyProfile: (fullName: string, phone: string) => Promise<void>;
+  changeMyPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -32,146 +33,167 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserAccount | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [unauthorizedEmail, setUnauthorizedEmail] = useState<string | null>(null);
   const [suspendedAccount, setSuspendedAccount] = useState(false);
 
-  const loadProfile = async (user: User | null) => {
-    if (!user) {
-      setProfile(null);
-      setUnauthorizedEmail(null);
-      setSuspendedAccount(false);
-      return;
+  const checkBootstrapStatus = async () => {
+    try {
+      const status = await apiRequest<{ needsSetup: boolean; hasAdmins: boolean }>(
+        '/api/auth/bootstrap-status',
+        { method: 'GET', skipAuth: true }
+      );
+      setNeedsSetup(Boolean(status.needsSetup));
+    } catch {
+      setNeedsSetup(false);
+    } finally {
+      setAuthReady(true);
     }
-
-    const resolved = await resolveOrClaimUserProfile();
-    if (!resolved) {
-      setProfile(null);
-      setUnauthorizedEmail(user.email || 'غير معروف');
-      setSuspendedAccount(false);
-      return;
-    }
-
-    if (resolved.status === 'suspended') {
-      setProfile(null);
-      setUnauthorizedEmail(null);
-      setSuspendedAccount(true);
-      return;
-    }
-
-    setUnauthorizedEmail(null);
-    setSuspendedAccount(false);
-    setProfile(resolved);
   };
 
   useEffect(() => {
-    void testConnection();
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setAuthError(null);
-      setFirebaseUser(user);
-      try {
-        await loadProfile(user);
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'تعذر تحميل ملف المستخدم.');
-      } finally {
-        setAuthReady(true);
+    setUnauthorizedHandler((suspended) => {
+      setAuthToken(null);
+      setProfile(null);
+      if (suspended) {
+        setSuspendedAccount(true);
       }
     });
-    return () => unsub();
+    void checkBootstrapStatus();
+    return () => {
+      setUnauthorizedHandler(null);
+    };
   }, []);
 
-  const signInWithGoogle = async () => {
+  const bootstrapAdmin = async (input: BootstrapAdminInput) => {
     setAuthError(null);
-    try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      await signInWithPopup(auth, provider);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.';
-      setAuthError(msg);
-      throw err;
-    }
-  };
-
-  const signInWithEmail = async (emailInput: string, password: string) => {
-    setAuthError(null);
-    const cleaned = emailInput.trim().toLowerCase();
-    if (!cleaned.includes('@')) {
-      const msg = 'يرجى إدخال البريد الإلكتروني المسجل بالكامل لتسجيل الدخول.';
+    setSuspendedAccount(false);
+    const cleanedUsername = normalizeUsername(input.username);
+    if (!isValidUsername(cleanedUsername)) {
+      const msg =
+        'يجب أن يتكون اسم المستخدم من أحرف إنجليزية وأرقام أو (_) أو (-) فقط (3 أحرف على الأقل بدون مسافات).';
       setAuthError(msg);
       throw new Error(msg);
     }
     try {
-      await signInWithEmailAndPassword(auth, cleaned, password);
+      const res = await apiRequest<{ token: string; user: UserAccount }>(
+        '/api/auth/bootstrap-admin',
+        {
+          method: 'POST',
+          skipAuth: true,
+          body: JSON.stringify({
+            fullName: input.fullName,
+            username: cleanedUsername,
+            phone: input.phone,
+            password: input.password,
+          }),
+        }
+      );
+      setAuthToken(res.token);
+      setProfile(res.user);
+      setNeedsSetup(false);
     } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      let msg = 'فشل تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.';
-      if (code === 'auth/operation-not-allowed') {
-        msg =
-          'مزود الدخول بالبريد وكلمة المرور غير مفعل بعد في Firebase Console. يمكنك الدخول عبر Google أو تفعيل Email/Password من لوحة Firebase.';
-      } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-        msg = 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
-      } else if (code === 'auth/too-many-requests') {
-        msg = 'تم تجاوز عدد المحاولات المسموح. يرجى الانتظار قليلاً ثم المحاولة.';
+      const msg = err instanceof Error ? err.message : 'تعذر إعداد حساب المدير الأول.';
+      setAuthError(msg);
+      await checkBootstrapStatus();
+      throw err instanceof Error ? err : new Error(msg);
+    }
+  };
+
+  const signInWithCredentials = async (identifierInput: string, password: string) => {
+    setAuthError(null);
+    setSuspendedAccount(false);
+    const cleaned = normalizeUsername(identifierInput);
+    if (!cleaned || !password) {
+      const msg = 'يرجى إدخال اسم المستخدم وكلمة المرور.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+    if (!cleaned.includes('@') && !isValidUsername(cleaned)) {
+      const msg =
+        'اسم المستخدم غير صالح. يرجى إدخال اسم المستخدم بالإنجليزية (3 أحرف على الأقل) بدون مسافات.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+
+    try {
+      const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/login', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({
+          username: cleaned,
+          password,
+        }),
+      });
+      setAuthToken(res.token);
+      setProfile(res.user);
+      setNeedsSetup(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'فشل تسجيل الدخول.';
+      if (msg.includes('إيقاف هذا الحساب')) {
+        setSuspendedAccount(true);
       }
       setAuthError(msg);
-      throw new Error(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
-  const resetPassword = async (emailInput: string) => {
-    setAuthError(null);
-    const cleaned = emailInput.trim().toLowerCase();
-    if (!cleaned.includes('@')) {
-      throw new Error('يرجى إدخال بريد إلكتروني صحيح لاستعادة كلمة المرور.');
-    }
-    await sendPasswordResetEmail(auth, cleaned);
+  const updateMyProfile = async (fullName: string, phone: string) => {
+    const res = await apiRequest<{ user: UserAccount }>('/api/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ fullName, phone }),
+    });
+    setProfile(res.user);
+    notifyStudioChanged();
   };
 
-  const resendVerification = async () => {
-    if (auth.currentUser) {
-      await sendEmailVerification(auth.currentUser);
+  const changeMyPassword = async (currentPassword: string, newPassword: string) => {
+    if (!getAuthToken()) {
+      throw new Error('يجب تسجيل الدخول أولاً.');
     }
-  };
-
-  const reloadVerificationStatus = async () => {
-    if (auth.currentUser) {
-      await auth.currentUser.reload();
-      setFirebaseUser({ ...auth.currentUser } as User);
-      await loadProfile(auth.currentUser);
+    if (!currentPassword) {
+      throw new Error('يرجى إدخال كلمة المرور الحالية.');
+    }
+    if (newPassword.length < 6) {
+      throw new Error('يجب أن تتكون كلمة المرور الجديدة من 6 أحرف أو أرقام على الأقل.');
+    }
+    const res = await apiRequest<{ ok: boolean; token: string }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (res.token) {
+      setAuthToken(res.token);
     }
   };
 
   const logout = async () => {
-    await signOut(auth);
+    setAuthToken(null);
     setProfile(null);
-    setUnauthorizedEmail(null);
+    setAuthError(null);
     setSuspendedAccount(false);
+    await checkBootstrapStatus();
   };
 
   const refreshProfile = async () => {
-    if (auth.currentUser) {
-      await loadProfile(auth.currentUser);
-    }
+    if (!getAuthToken()) return;
+    const res = await apiRequest<{ user: UserAccount }>('/api/auth/me', { method: 'GET' });
+    setProfile(res.user);
   };
 
   return (
     <AuthContext.Provider
       value={{
-        firebaseUser,
         profile,
         authReady,
+        needsSetup,
         authError,
-        unauthorizedEmail,
         suspendedAccount,
-        signInWithGoogle,
-        signInWithEmail,
-        resetPassword,
-        resendVerification,
-        reloadVerificationStatus,
+        bootstrapAdmin,
+        signInWithCredentials,
+        updateMyProfile,
+        changeMyPassword,
         logout,
         refreshProfile,
       }}

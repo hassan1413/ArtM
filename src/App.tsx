@@ -117,7 +117,7 @@ function MainShell() {
     >
       {data.loading ? (
         <div className="p-10 text-center text-sm text-slate-500">
-          جاري مزامنة البيانات من Cloud Firestore...
+          جاري تحميل بيانات النظام...
         </div>
       ) : (
         <>
@@ -172,7 +172,6 @@ function MainShell() {
           {adminTab === 'team' && (
             <TeamManagementView
               staff={data.staff}
-              invites={data.invites}
               tasks={data.tasks}
               settings={data.settings}
               actor={profile}

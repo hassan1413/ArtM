@@ -1,7 +1,7 @@
 # ART MOMENT – Security Specification & Threat Model
 
 ## 1. Core Data Invariants
-1. **Strict Closed Registration & Role Integrity**: No user may self-assign `admin`, `employee`, or `freelancer` roles. Only an authenticated, email-verified Admin (`h.alsalem1413@gmail.com` or an active `admin` record in `/users/{uid}`) may create staff accounts, invitations, or assign roles.
+1. **Strict Closed Registration & Role Integrity**: No user may self-assign `admin`, `employee`, or `freelancer` roles. Only an authenticated Admin (the email-verified bootstrapped Admin `h.alsalem1413@gmail.com` or an active `admin` record in `/users/{uid}`) may create admin/staff accounts, invitations, or assign roles.
 2. **PII Isolation**: `/customers` and `/weddingOrders` (containing client phones, package prices, and payment balances) are readable and writable strictly by Admins. `/users/{userId}` is readable only by Admins or the owning user (`request.auth.uid == userId`).
 3. **Scoped Task & Earnings Isolation**: Employees and Freelancers may only list/get `/tasks` and `/payments` where `assigneeId == request.auth.uid` or `recipientId == request.auth.uid`.
 4. **Tiered Task Updates & Terminal Approval Lock**: Staff assignees may only update operational workflow fields (`status`, `assigneeNotes`, `actualDeliveryDate`, `actualDeliveryTime`, `receivedAtServer`, `startedAtServer`, `deliveredAtServer`, `updatedAt`) and are mathematically blocked from setting `status == 'approved'`, modifying `agreedAmount`/`paidAmount`/`remainingAmount`/`paymentStatus`, or altering any task once `status == 'approved'`.

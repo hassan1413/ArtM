@@ -16,8 +16,6 @@ import {
   X,
   UserCheck,
   Award,
-  MailWarning,
-  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../types/models';
@@ -87,15 +85,13 @@ export function SidebarLayout({
   primaryAction,
   children,
 }: SidebarLayoutProps) {
-  const { profile, firebaseUser, resendVerification, reloadVerificationStatus, logout } = useAuth();
+  const { profile, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [verificationMsg, setVerificationMsg] = useState<string | null>(null);
 
   if (!profile) return null;
 
   const isAdmin = profile.role === 'admin';
   const navItems = isAdmin ? ADMIN_NAV : STAFF_NAV;
-  const needsVerification = Boolean(firebaseUser && !firebaseUser.emailVerified);
 
   const handleNavClick = (id: string) => {
     onSelectTab(id);
@@ -208,44 +204,6 @@ export function SidebarLayout({
           </div>
           {primaryAction && <div className="shrink-0">{primaryAction}</div>}
         </header>
-
-        {/* Email verification prompt for password-created users if unverified */}
-        {needsVerification && (
-          <div className="mx-6 mt-5 p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 no-print">
-            <div className="flex items-start gap-2.5 text-sm text-amber-950">
-              <MailWarning className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold">يرجى تأكيد البريد الإلكتروني</div>
-                <div className="text-xs text-amber-800 mt-0.5">
-                  لتسجيل استلام المهام وتسليم المواد بأمان، يرجى تفعيل الرابط المرسل إلى بريدك الإلكتروني.
-                </div>
-                {verificationMsg && (
-                  <div className="text-xs font-medium text-emerald-800 mt-1">{verificationMsg}</div>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={async () => {
-                  await resendVerification();
-                  setVerificationMsg('تمت إعادة إرسال رابط التفعيل إلى بريدك.');
-                }}
-                className="px-3 py-1.5 rounded-lg bg-amber-700 text-white text-xs font-medium hover:bg-amber-800"
-              >
-                إرسال رابط التفعيل
-              </button>
-              <button
-                type="button"
-                onClick={() => void reloadVerificationStatus()}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-xs font-medium hover:bg-amber-100"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                تحديث الحالة
-              </button>
-            </div>
-          </div>
-        )}
 
         <main className="flex-1 p-5 sm:p-7 max-w-[1440px] w-full mx-auto">{children}</main>
       </div>

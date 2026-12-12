@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { auth } from '../firebase';
+import { getAuthToken } from './apiClient';
 
 export interface ReportTableData {
   title: string;
@@ -11,9 +11,8 @@ export interface ReportTableData {
 
 async function auditExportOnServer(reportType: string, format: 'excel' | 'pdf') {
   try {
-    const user = auth.currentUser;
-    if (!user) return;
-    const token = await user.getIdToken();
+    const token = getAuthToken();
+    if (!token) return;
     await fetch('/api/reports/audit-export', {
       method: 'POST',
       headers: {

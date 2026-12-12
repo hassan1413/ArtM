@@ -11,8 +11,6 @@ import {
   CalendarDays,
   MapPin,
 } from 'lucide-react';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   DeliveryRecord,
   PaymentTransaction,
@@ -30,6 +28,7 @@ import {
 import { PaymentStatusLabel, TaskStatusLabel } from './StatusText';
 import { StaffTab } from './SidebarLayout';
 import { useAuth } from '../context/AuthContext';
+import { isInternalAuthEmail } from '../utils/cryptoHelpers';
 
 interface StaffPortalProps {
   activeTab: StaffTab;
@@ -48,7 +47,7 @@ export function StaffPortal({
   deliveries,
   onSelectTab,
 }: StaffPortalProps) {
-  const { refreshProfile } = useAuth();
+  const { updateMyProfile, changeMyPassword } = useAuth();
   const [selectedTask, setSelectedTask] = useState<ProductionTask | null>(null);
   const [deliveryModalTask, setDeliveryModalTask] = useState<ProductionTask | null>(null);
   const [deliveryNote, setDeliveryNote] = useState('');
@@ -61,6 +60,10 @@ export function StaffPortal({
   const [editName, setEditName] = useState(profile.fullName);
   const [editPhone, setEditPhone] = useState(profile.phone);
   const [savingAccount, setSavingAccount] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   const totalAssigned = tasks.length;
   const newTasks = tasks.filter((t) => t.status === 'new').length;
@@ -148,24 +151,47 @@ export function StaffPortal({
     setSavingAccount(true);
     setFeedback(null);
     try {
-      await updateDoc(doc(db, 'users', profile.uid), {
-        fullName: cleanName,
-        phone: cleanPhone,
-        updatedAt: serverTimestamp(),
-      });
-      await refreshProfile();
+      await updateMyProfile(cleanName, cleanPhone);
       setFeedback({ type: 'ok', text: 'تم تحديث بيانات حسابك بنجاح.' });
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
-      } catch (wrappedErr) {
-        setFeedback({
-          type: 'err',
-          text: formatActionError(wrappedErr, 'تعذر تحديث بيانات الحساب.'),
-        });
-      }
+      setFeedback({
+        type: 'err',
+        text: formatActionError(err, 'تعذر تحديث بيانات الحساب.'),
+      });
     } finally {
       setSavingAccount(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    if (!currentPassword) {
+      setFeedback({ type: 'err', text: 'يرجى إدخال كلمة المرور الحالية.' });
+      return;
+    }
+    if (newPassword.length < 6) {
+      setFeedback({ type: 'err', text: 'يجب أن تتكون كلمة المرور الجديدة من 6 أحرف أو أرقام على الأقل.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFeedback({ type: 'err', text: 'كلمتا المرور غير متطابقتين.' });
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      await changeMyPassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setFeedback({ type: 'ok', text: 'تم تحديث كلمة المرور بنجاح.' });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر تحديث كلمة المرور.',
+      });
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -644,68 +670,148 @@ export function StaffPortal({
 
       {/* MY ACCOUNT TAB */}
       {activeTab === 'my_account' && (
-        <div className="max-w-xl bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-5">
-          <div>
-            <h2 className="text-base font-bold text-[#0B132B]">بيانات حسابي</h2>
-            <p className="text-xs text-slate-500 mt-1">
-              نوع الحساب والتخصص تحددهما الإدارة ولا يمكن تعديلهما من حساب الموظف.
-            </p>
-          </div>
-          <form onSubmit={handleSaveAccount} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">الاسم الكامل</label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={120}
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">رقم الجوال</label>
-                <input
-                  type="text"
-                  required
-                  minLength={5}
-                  maxLength={30}
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
-                  dir="ltr"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">البريد الإلكتروني</label>
-                <input
-                  type="text"
-                  disabled
-                  value={profile.email}
-                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg bg-[#F6F7F9] text-slate-500"
-                  dir="ltr"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">نوع الحساب والتخصص</label>
-                <input
-                  type="text"
-                  disabled
-                  value={`${ROLE_LABELS[profile.role]} · ${profile.specialty}`}
-                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg bg-[#F6F7F9] text-slate-500"
-                />
-              </div>
+        <div className="space-y-6 max-w-xl">
+          <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-bold text-[#0B132B]">بيانات حسابي</h2>
+              <p className="text-xs text-slate-500 mt-1">
+                نوع الحساب والتخصص واسم المستخدم تحددها الإدارة ولا يمكن تعديلها من حساب الموظف.
+              </p>
             </div>
-            <button
-              type="submit"
-              disabled={savingAccount}
-              className="px-5 py-2.5 rounded-lg bg-[#0B132B] text-white text-sm font-semibold hover:bg-[#162246] disabled:opacity-50"
-            >
-              {savingAccount ? 'جاري الحفظ...' : 'حفظ التغييرات'}
-            </button>
-          </form>
+            <form onSubmit={handleSaveAccount} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">الاسم الكامل</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">رقم الجوال</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    maxLength={30}
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">اسم المستخدم للدخول</label>
+                  <input
+                    type="text"
+                    disabled
+                    value={`@${profile.username}`}
+                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg bg-[#F6F7F9] text-slate-600 font-mono-tabular"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">نوع الحساب والتخصص</label>
+                  <input
+                    type="text"
+                    disabled
+                    value={`${ROLE_LABELS[profile.role]} · ${profile.specialty}`}
+                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg bg-[#F6F7F9] text-slate-500"
+                  />
+                </div>
+                {!isInternalAuthEmail(profile.email) && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">
+                      البريد الإلكتروني للتواصل
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      value={profile.email}
+                      className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg bg-[#F6F7F9] text-slate-500"
+                      dir="ltr"
+                    />
+                  </div>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={savingAccount}
+                className="px-5 py-2.5 rounded-lg bg-[#0B132B] text-white text-sm font-semibold hover:bg-[#162246] disabled:opacity-50"
+              >
+                {savingAccount ? 'جاري الحفظ...' : 'حفظ التغييرات'}
+              </button>
+            </form>
+          </div>
+
+          <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-[#0B132B]">تغيير كلمة المرور</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                يمكنك تحديث كلمة المرور الخاصة بحسابك في أي وقت.
+              </p>
+            </div>
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  كلمة المرور الحالية
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="أدخل كلمة المرور الحالية"
+                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+                  dir="ltr"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    كلمة المرور الجديدة
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="6 أحرف فأكثر"
+                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    تأكيد كلمة المرور
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="أعد كتابة كلمة المرور"
+                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+                    dir="ltr"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="px-5 py-2.5 rounded-lg border border-[#0B132B] text-[#0B132B] text-sm font-semibold hover:bg-[#F6F7F9] disabled:opacity-50"
+              >
+                {savingPassword ? 'جاري التحديث...' : 'تحديث كلمة المرور'}
+              </button>
+            </form>
+          </div>
         </div>
       )}
 
