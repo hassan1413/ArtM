@@ -5,7 +5,7 @@ import {
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SPECIALTIES,
   DEFAULT_TASK_TYPES,
-  DbUserRow,
+  type DbUserRow,
   db,
   generateServerId,
   hashPassword,

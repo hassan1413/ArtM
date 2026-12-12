@@ -3,6 +3,10 @@ let unauthorizedHandler: ((suspended?: boolean) => void) | null = null;
 
 const studioListeners = new Set<() => void>();
 
+const API_BASE = ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
 }
@@ -28,6 +32,9 @@ export function notifyStudioChanged(): void {
   }
 }
 
+const STATIC_HOST_ERR =
+  'تعذر الاتصال بخادم النظام (/api). إذا تم النشر عبر Cloudflare Pages، تأكد من رفع مجلد functions وربط قاعدة بيانات D1 باسم DB من Settings -> Bindings ثم إعادة النشر.';
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { skipAuth?: boolean } = {}
@@ -46,19 +53,29 @@ export async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
-  const response = await fetch(path, {
-    ...rest,
-    headers,
-  });
+  const targetUrl = path.startsWith('http') ? path : `${API_BASE}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(targetUrl, {
+      ...rest,
+      headers,
+    });
+  } catch {
+    throw new Error('تعذر الاتصال بالخادم. يرجى التحقق من الشبكة وتشغيل الخادم.');
+  }
 
-  let payload: unknown = null;
   const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    payload = await response.json().catch(() => null);
+  if (!contentType.includes('application/json')) {
+    throw new Error(STATIC_HOST_ERR);
+  }
+
+  const payload = await response.json().catch(() => null);
+  if (!payload) {
+    throw new Error(STATIC_HOST_ERR);
   }
 
   if (!response.ok) {
-    const data = payload as { error?: string; suspended?: boolean } | null;
+    const data = payload as { error?: string; suspended?: boolean };
     if (!skipAuth && response.status === 401 && unauthorizedHandler) {
       unauthorizedHandler(false);
     } else if (!skipAuth && response.status === 403 && data?.suspended && unauthorizedHandler) {

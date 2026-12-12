@@ -20,6 +20,7 @@ interface AuthContextValue {
   profile: UserAccount | null;
   authReady: boolean;
   needsSetup: boolean;
+  setupError: string | null;
   authError: string | null;
   suspendedAccount: boolean;
   bootstrapAdmin: (input: BootstrapAdminInput) => Promise<void>;
@@ -28,6 +29,7 @@ interface AuthContextValue {
   changeMyPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  retrySetupCheck: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserAccount | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [suspendedAccount, setSuspendedAccount] = useState(false);
 
@@ -46,8 +49,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         { method: 'GET', skipAuth: true }
       );
       setNeedsSetup(Boolean(status.needsSetup));
-    } catch {
+      setSetupError(null);
+    } catch (err) {
       setNeedsSetup(false);
+      setSetupError(err instanceof Error ? err.message : 'تعذر الاتصال بخادم النظام.');
     } finally {
       setAuthReady(true);
     }
@@ -188,6 +193,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         authReady,
         needsSetup,
+        setupError,
         authError,
         suspendedAccount,
         bootstrapAdmin,
@@ -196,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         changeMyPassword,
         logout,
         refreshProfile,
+        retrySetupCheck: checkBootstrapStatus,
       }}
     >
       {children}

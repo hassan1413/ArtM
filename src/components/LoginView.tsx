@@ -16,11 +16,13 @@ import { useAuth } from '../context/AuthContext';
 export function LoginView() {
   const {
     needsSetup,
+    setupError,
     authError,
     suspendedAccount,
     bootstrapAdmin,
     signInWithCredentials,
     logout,
+    retrySetupCheck,
   } = useAuth();
 
   // Login form state
@@ -124,6 +126,22 @@ export function LoginView() {
               <p className="text-xs text-slate-500">نظام إدارة باقات الزواج وفريق الإنتاج</p>
             </div>
           </div>
+
+          {setupError && (
+            <div className="mb-5 p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed space-y-2">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>{setupError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void retrySetupCheck()}
+                className="px-3 py-1 rounded bg-amber-900 text-white text-[11px] font-semibold hover:bg-amber-950"
+              >
+                إعادة فحص الاتصال بالخادم
+              </button>
+            </div>
+          )}
 
           {needsSetup ? (
             <div>
