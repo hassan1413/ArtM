@@ -629,11 +629,27 @@ function requireAdmin(user: DbUserRow): void {
   }
 }
 
+function resolveD1Binding(env: Env): D1Database | undefined {
+  if (env.DB) return env.DB;
+  for (const value of Object.values(env as Record<string, unknown>)) {
+    if (
+      value &&
+      typeof value === 'object' &&
+      typeof (value as D1Database).prepare === 'function' &&
+      typeof (value as D1Database).batch === 'function'
+    ) {
+      return value as D1Database;
+    }
+  }
+  return undefined;
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api/, '') || '/';
   const method = request.method.toUpperCase();
+  const db = resolveD1Binding(env);
 
   if (method === 'GET' && path === '/health') {
     const isWorker = Boolean((env as { ASSETS?: unknown }).ASSETS);
@@ -641,16 +657,15 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       ok: true,
       timezone: 'Asia/Riyadh',
       runtime: isWorker ? 'cloudflare-worker' : 'cloudflare-pages',
-      hasDbBinding: Boolean(env.DB),
+      hasDbBinding: Boolean(db),
     });
   }
 
-  const db = env.DB;
   if (!db) {
     return jsonResponse(
       {
         error:
-          'لم يتم ربط قاعدة بيانات Cloudflare D1 باسم DB بعد. يرجى فتح مشروعك في Cloudflare Workers & Pages -> Settings -> Bindings وإضافة D1 Database باسم DB ثم إعادة النشر.',
+          'لم يتم ربط قاعدة بيانات Cloudflare D1 باسم DB بعد. افتح Cloudflare -> Workers & Pages -> Settings -> Bindings وأضف D1 Database باسم DB (وإذا كنت تنشر عبر Git فأضف d1_databases مع database_id في wrangler.jsonc حتى لا يُزال الربط عند إعادة النشر).',
       },
       503
     );

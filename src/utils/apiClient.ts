@@ -33,7 +33,7 @@ export function notifyStudioChanged(): void {
 }
 
 const STATIC_HOST_ERR =
-  'تعذر الاتصال بخادم النظام (/api). عند النشر على Cloudflare Workers أو Pages، تأكد من تفعيل worker.ts عبر wrangler.jsonc وربط قاعدة بيانات D1 باسم DB من Settings -> Bindings ثم إعادة النشر.';
+  'تعذر الاتصال بخادم النظام (/api). عند النشر على Cloudflare Workers، تأكد من تفعيل worker.ts وربط قاعدة بيانات D1 باسم DB في wrangler.jsonc أو Settings -> Bindings.';
 
 export async function apiRequest<T>(
   path: string,
