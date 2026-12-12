@@ -636,7 +636,13 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const method = request.method.toUpperCase();
 
   if (method === 'GET' && path === '/health') {
-    return jsonResponse({ ok: true, timezone: 'Asia/Riyadh', runtime: 'cloudflare-pages' });
+    const isWorker = Boolean((env as { ASSETS?: unknown }).ASSETS);
+    return jsonResponse({
+      ok: true,
+      timezone: 'Asia/Riyadh',
+      runtime: isWorker ? 'cloudflare-worker' : 'cloudflare-pages',
+      hasDbBinding: Boolean(env.DB),
+    });
   }
 
   const db = env.DB;
@@ -644,7 +650,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return jsonResponse(
       {
         error:
-          'لم يتم ربط قاعدة بيانات Cloudflare D1 باسم DB بعد. يرجى فتح مشروعك في Cloudflare Pages -> Settings -> Bindings وإضافة D1 Database باسم DB ثم إعادة النشر.',
+          'لم يتم ربط قاعدة بيانات Cloudflare D1 باسم DB بعد. يرجى فتح مشروعك في Cloudflare Workers & Pages -> Settings -> Bindings وإضافة D1 Database باسم DB ثم إعادة النشر.',
       },
       503
     );

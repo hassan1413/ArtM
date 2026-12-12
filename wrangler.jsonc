@@ -1,11 +1,21 @@
 {
-  "name": "art-moment-studio",
+  // تأكد أن هذا الاسم يطابق اسم الـ Worker الفعلي في لوحة تحكم Cloudflare
+  "name": "art-moment",
   "main": "./worker.ts",
   "compatibility_date": "2025-10-01",
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   }
+  // بعد إنشاء قاعدة بيانات D1 أو ربط قاعدة موجودة، يمكنك إضافة معرفها هنا لضمان ثبات الربط مع كل نشر:
+  // ,"d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "art-moment-db",
+  //     "database_id": "YOUR_D1_DATABASE_ID"
+  //   }
+  // ]
 }
