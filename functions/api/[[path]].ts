@@ -77,6 +77,7 @@ const DEFAULT_PACKAGE_TYPES = [
   'باقة الدعوة الرقمية والتوثيق',
 ];
 const DEFAULT_PAYMENT_METHODS = ['تحويل بنكي', 'STC Pay', 'نقدي', 'شيك'];
+const DEFAULT_TASK_SEGMENTS = ['حلاق', 'العصر', 'التبركات', 'تركيب اللمبات'];
 
 const ROLE_AR: Record<'admin' | 'employee' | 'freelancer', string> = {
   admin: 'إداري / مدير',
@@ -294,6 +295,59 @@ function toPublicUser(row: DbUserRow) {
   };
 }
 
+function parseSegmentsValue(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return Array.from(
+      new Set(raw.map((item) => sanitizeText(item, 80)).filter((item) => item.length > 0))
+    ).slice(0, 25);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(
+          new Set(parsed.map((item) => sanitizeText(item, 80)).filter((item) => item.length > 0))
+        ).slice(0, 25);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizeOrderRow<T extends Record<string, unknown>>(row: T): T {
+  const coordinatorName =
+    typeof row.coordinatorName === 'string' && row.coordinatorName.trim()
+      ? row.coordinatorName
+      : typeof row.brideName === 'string' && row.brideName.trim()
+        ? row.brideName
+        : undefined;
+  const coordinatorPhone =
+    typeof row.coordinatorPhone === 'string' && row.coordinatorPhone.trim()
+      ? row.coordinatorPhone
+      : undefined;
+  return {
+    ...row,
+    coordinatorName,
+    coordinatorPhone,
+  };
+}
+
+function normalizeTaskRow<T extends Record<string, unknown>>(row: T): T {
+  return {
+    ...row,
+    segments: parseSegmentsValue(row.segments),
+  };
+}
+
+async function ensureD1Column(db: D1Database, table: string, column: string, definition: string): Promise<void> {
+  const info = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
+  if (!info.results.some((col) => col.name === column)) {
+    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+  }
+}
+
 async function ensureSchema(db: D1Database): Promise<void> {
   if (schemaInitialized) return;
   await db.batch([
@@ -335,6 +389,8 @@ async function ensureSchema(db: D1Database): Promise<void> {
       customerPhone TEXT NOT NULL,
       groomName TEXT NOT NULL,
       brideName TEXT,
+      coordinatorName TEXT,
+      coordinatorPhone TEXT,
       eventType TEXT NOT NULL,
       weddingDate TEXT NOT NULL,
       weddingTime TEXT NOT NULL,
@@ -375,6 +431,7 @@ async function ensureSchema(db: D1Database): Promise<void> {
       assigneeId TEXT NOT NULL,
       assigneeName TEXT NOT NULL,
       assigneeRole TEXT NOT NULL CHECK (assigneeRole IN ('employee', 'freelancer')),
+      segments TEXT,
       description TEXT,
       assignedDate TEXT NOT NULL,
       startDate TEXT NOT NULL,
@@ -463,19 +520,51 @@ async function ensureSchema(db: D1Database): Promise<void> {
       taskTypes TEXT NOT NULL,
       packageTypes TEXT NOT NULL,
       paymentMethods TEXT NOT NULL,
+      taskSegments TEXT,
+      updatedAt TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS purchases (
+      id TEXT PRIMARY KEY,
+      purchaseNumber TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL CHECK (category IN ('services', 'general')),
+      title TEXT NOT NULL,
+      vendorName TEXT,
+      orderId TEXT,
+      orderNumber TEXT,
+      amount REAL NOT NULL,
+      purchaseDate TEXT NOT NULL,
+      paymentMethod TEXT NOT NULL,
+      invoiceReference TEXT,
+      notes TEXT,
+      createdBy TEXT NOT NULL,
+      createdByName TEXT NOT NULL,
+      createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     )`),
   ]);
 
+  await ensureD1Column(db, 'weddingOrders', 'coordinatorName', 'TEXT');
+  await ensureD1Column(db, 'weddingOrders', 'coordinatorPhone', 'TEXT');
+  await ensureD1Column(db, 'tasks', 'segments', 'TEXT');
+  await ensureD1Column(db, 'settings', 'taskSegments', 'TEXT');
+
+  await db
+    .prepare(
+      `UPDATE weddingOrders SET coordinatorName = brideName
+       WHERE (coordinatorName IS NULL OR TRIM(coordinatorName) = '')
+         AND brideName IS NOT NULL AND TRIM(brideName) != ''`
+    )
+    .run();
+
   const existingSettings = await db
-    .prepare('SELECT id FROM settings WHERE id = ?')
+    .prepare('SELECT id, taskSegments FROM settings WHERE id = ?')
     .bind('global')
-    .first();
+    .first<{ id: string; taskSegments?: string | null }>();
   if (!existingSettings) {
     await db
       .prepare(
-        `INSERT OR IGNORE INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         'global',
@@ -484,8 +573,14 @@ async function ensureSchema(db: D1Database): Promise<void> {
         JSON.stringify(DEFAULT_TASK_TYPES),
         JSON.stringify(DEFAULT_PACKAGE_TYPES),
         JSON.stringify(DEFAULT_PAYMENT_METHODS),
+        JSON.stringify(DEFAULT_TASK_SEGMENTS),
         new Date().toISOString()
       )
+      .run();
+  } else if (!existingSettings.taskSegments) {
+    await db
+      .prepare('UPDATE settings SET taskSegments = ? WHERE id = ?')
+      .bind(JSON.stringify(DEFAULT_TASK_SEGMENTS), 'global')
       .run();
   }
   schemaInitialized = true;
@@ -531,6 +626,7 @@ async function getSettingsRow(db: D1Database) {
       taskTypes: string;
       packageTypes: string;
       paymentMethods: string;
+      taskSegments?: string | null;
       updatedAt: string;
     }>();
   if (!row) {
@@ -540,6 +636,7 @@ async function getSettingsRow(db: D1Database) {
       taskTypes: DEFAULT_TASK_TYPES,
       packageTypes: DEFAULT_PACKAGE_TYPES,
       paymentMethods: DEFAULT_PAYMENT_METHODS,
+      taskSegments: DEFAULT_TASK_SEGMENTS,
     };
   }
   return {
@@ -548,6 +645,7 @@ async function getSettingsRow(db: D1Database) {
     taskTypes: JSON.parse(row.taskTypes) as string[],
     packageTypes: JSON.parse(row.packageTypes) as string[],
     paymentMethods: JSON.parse(row.paymentMethods) as string[],
+    taskSegments: row.taskSegments ? (JSON.parse(row.taskSegments) as string[]) : DEFAULT_TASK_SEGMENTS,
     updatedAt: row.updatedAt,
   };
 }
@@ -876,21 +974,23 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     if (method === 'GET' && path === '/studio/state') {
       const settings = await getSettingsRow(db);
       if (actor.role === 'admin') {
-        const [orders, tasks, staffRows, payments, deliveries, activityLogs] = await Promise.all([
+        const [orders, tasks, staffRows, payments, deliveries, activityLogs, purchases] = await Promise.all([
           db.prepare('SELECT * FROM weddingOrders ORDER BY orderNumber DESC LIMIT 300').all(),
           db.prepare('SELECT * FROM tasks ORDER BY dueDate ASC LIMIT 400').all(),
           db.prepare('SELECT * FROM users ORDER BY fullName ASC LIMIT 200').all<DbUserRow>(),
           db.prepare('SELECT * FROM payments ORDER BY paymentDate DESC, paymentTime DESC LIMIT 400').all(),
           db.prepare('SELECT * FROM deliveries ORDER BY riyadhTimestamp DESC LIMIT 400').all(),
           db.prepare('SELECT * FROM activityLogs ORDER BY riyadhTimestamp DESC LIMIT 400').all(),
+          db.prepare('SELECT * FROM purchases ORDER BY purchaseDate DESC, createdAt DESC LIMIT 400').all(),
         ]);
         return jsonResponse({
-          orders: orders.results,
-          tasks: tasks.results,
+          orders: orders.results.map(normalizeOrderRow),
+          tasks: tasks.results.map(normalizeTaskRow),
           staff: staffRows.results.map(toPublicUser),
           payments: payments.results,
           deliveries: deliveries.results,
           activityLogs: activityLogs.results,
+          purchases: purchases.results,
           settings,
         });
       }
@@ -912,11 +1012,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       ]);
       return jsonResponse({
         orders: [],
-        tasks: tasks.results,
+        tasks: tasks.results.map(normalizeTaskRow),
         staff: [],
         payments: payments.results,
         deliveries: deliveries.results,
         activityLogs: activityLogs.results,
+        purchases: [],
         settings,
       });
     }
@@ -1200,17 +1301,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const taskTypes = cleanList(body.taskTypes, 100, 30, DEFAULT_TASK_TYPES);
       const packageTypes = cleanList(body.packageTypes, 120, 30, DEFAULT_PACKAGE_TYPES);
       const paymentMethods = cleanList(body.paymentMethods, 60, 20, DEFAULT_PAYMENT_METHODS);
+      const taskSegments = cleanList(body.taskSegments, 80, 30, DEFAULT_TASK_SEGMENTS);
 
       await db
         .prepare(
-          `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, updatedAt)
-           VALUES ('global', ?, ?, ?, ?, ?, ?)
+          `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
+           VALUES ('global', ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              studioName = excluded.studioName,
              specialties = excluded.specialties,
              taskTypes = excluded.taskTypes,
              packageTypes = excluded.packageTypes,
              paymentMethods = excluded.paymentMethods,
+             taskSegments = excluded.taskSegments,
              updatedAt = excluded.updatedAt`
         )
         .bind(
@@ -1219,6 +1322,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           JSON.stringify(taskTypes),
           JSON.stringify(packageTypes),
           JSON.stringify(paymentMethods),
+          JSON.stringify(taskSegments),
           new Date().toISOString()
         )
         .run();
@@ -1235,7 +1339,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const customerName = sanitizeText(body.customerName, 120);
       const customerPhone = sanitizeText(body.customerPhone, 30);
       const groomName = sanitizeText(body.groomName, 120);
-      const brideName = sanitizeText(body.brideName, 120) || null;
+      const coordinatorName = sanitizeText(body.coordinatorName ?? body.brideName, 120) || null;
+      const coordinatorPhone = sanitizeText(body.coordinatorPhone, 30) || null;
       const eventType = sanitizeText(body.eventType, 80);
       const weddingDate = sanitizeText(body.weddingDate, 20);
       const weddingTime = sanitizeText(body.weddingTime, 20);
@@ -1280,11 +1385,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           .prepare(
             `INSERT INTO weddingOrders (
               id, orderNumber, customerId, customerName, customerPhone, groomName, brideName,
+              coordinatorName, coordinatorPhone,
               eventType, weddingDate, weddingTime, eventLocation, packageType, packageDescription,
               packageTotal, clientPaidAmount, clientRemainingAmount, agreedDeliveryDate, agreedDeliveryTime,
               adminNotes, clientDeliveryStatus, orderStatus, totalTasksCount, approvedTasksCount,
               createdBy, createdAt, updatedAt
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_delivered', 'new', 0, 0, ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_delivered', 'new', 0, 0, ?, ?, ?)`
           )
           .bind(
             orderId,
@@ -1293,7 +1399,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
             customerName,
             customerPhone,
             groomName,
-            brideName,
+            coordinatorName,
+            coordinatorName,
+            coordinatorPhone,
             eventType,
             weddingDate,
             weddingTime,
@@ -1423,8 +1531,18 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const customerName = sanitizeText(body.customerName ?? order.customerName, 120);
       const customerPhone = sanitizeText(body.customerPhone ?? order.customerPhone, 30);
       const groomName = sanitizeText(body.groomName ?? order.groomName, 120);
-      const brideName = sanitizeText(body.brideName ?? order.brideName, 120) || null;
+      const coordinatorName =
+        sanitizeText(body.coordinatorName ?? body.brideName ?? order.coordinatorName ?? order.brideName, 120) ||
+        null;
+      const coordinatorPhone =
+        sanitizeText(body.coordinatorPhone ?? order.coordinatorPhone, 30) || null;
+      const eventType = sanitizeText(body.eventType ?? order.eventType, 80);
+      const weddingDate = sanitizeText(body.weddingDate ?? order.weddingDate, 20);
+      const weddingTime = sanitizeText(body.weddingTime ?? order.weddingTime, 20);
       const eventLocation = sanitizeText(body.eventLocation ?? order.eventLocation, 200);
+      const packageType = sanitizeText(body.packageType ?? order.packageType, 120);
+      const packageDescription =
+        sanitizeText(body.packageDescription ?? order.packageDescription, 2000) || null;
       const total = Math.max(0, Number(body.packageTotal ?? order.packageTotal));
       const paid = Math.min(total, Math.max(0, Number(body.clientPaidAmount ?? order.clientPaidAmount)));
       const remaining = Number((total - paid).toFixed(2));
@@ -1432,12 +1550,20 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const agreedDeliveryTime = sanitizeText(body.agreedDeliveryTime ?? order.agreedDeliveryTime, 20);
       const adminNotes = sanitizeText(body.adminNotes ?? order.adminNotes, 2000) || null;
 
+      if (customerName.length < 2) throw new HttpError(400, 'يجب أن يتكون اسم العميل من حرفين على الأقل.');
+      if (customerPhone.length < 5) throw new HttpError(400, 'يرجى إدخال رقم جوال عميل صحيح.');
+      if (groomName.length < 2) throw new HttpError(400, 'يجب أن يتكون اسم العريس من حرفين على الأقل.');
+      if (eventLocation.length < 2) throw new HttpError(400, 'يرجى إدخال موقع المناسبة.');
+
       await db.batch([
         db
           .prepare(
             `UPDATE weddingOrders SET
               customerName = ?, customerPhone = ?, groomName = ?, brideName = ?,
-              eventLocation = ?, packageTotal = ?, clientPaidAmount = ?, clientRemainingAmount = ?,
+              coordinatorName = ?, coordinatorPhone = ?,
+              eventType = ?, weddingDate = ?, weddingTime = ?, eventLocation = ?,
+              packageType = ?, packageDescription = ?,
+              packageTotal = ?, clientPaidAmount = ?, clientRemainingAmount = ?,
               agreedDeliveryDate = ?, agreedDeliveryTime = ?, adminNotes = ?, updatedAt = ?
              WHERE id = ?`
           )
@@ -1445,14 +1571,40 @@ export async function onRequest(context: PagesContext): Promise<Response> {
             customerName,
             customerPhone,
             groomName,
-            brideName,
+            coordinatorName,
+            coordinatorName,
+            coordinatorPhone,
+            eventType,
+            weddingDate,
+            weddingTime,
             eventLocation,
+            packageType,
+            packageDescription,
             total,
             paid,
             remaining,
             agreedDeliveryDate,
             agreedDeliveryTime,
             adminNotes,
+            riyadh.iso,
+            orderId
+          ),
+        db
+          .prepare(
+            `UPDATE tasks SET
+              groomName = ?, eventType = ?, packageType = ?, weddingDate = ?, weddingTime = ?,
+              eventLocation = ?, clientDeliveryDate = ?, clientDeliveryTime = ?, updatedAt = ?
+             WHERE orderId = ?`
+          )
+          .bind(
+            groomName,
+            eventType,
+            packageType,
+            weddingDate,
+            weddingTime,
+            eventLocation,
+            agreedDeliveryDate,
+            agreedDeliveryTime,
             riyadh.iso,
             orderId
           ),
@@ -1471,6 +1623,45 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return jsonResponse({ ok: true });
     }
 
+    if (orderMatch && method === 'DELETE') {
+      requireAdmin(actor);
+      const orderId = sanitizeText(decodeURIComponent(orderMatch[1]), 128);
+      const order = await db
+        .prepare('SELECT * FROM weddingOrders WHERE id = ?')
+        .bind(orderId)
+        .first<Record<string, unknown>>();
+      if (!order) throw new HttpError(404, 'الطلب غير موجود.');
+
+      const payCount = await db
+        .prepare('SELECT COUNT(*) as cnt FROM payments WHERE orderId = ?')
+        .bind(orderId)
+        .first<{ cnt: number }>();
+      if (Number(payCount?.cnt || 0) > 0) {
+        throw new HttpError(
+          400,
+          'لا يمكن حذف طلب مرتبط بحركات صرف مالية مسجلة؛ حفاظاً على دقة السجلات المحاسبية.'
+        );
+      }
+
+      const riyadh = getRiyadhParts();
+      await db.batch([
+        db.prepare('UPDATE purchases SET orderId = NULL, orderNumber = NULL WHERE orderId = ?').bind(orderId),
+        db.prepare('DELETE FROM deliveries WHERE orderId = ?').bind(orderId),
+        db.prepare('DELETE FROM tasks WHERE orderId = ?').bind(orderId),
+        db.prepare('DELETE FROM weddingOrders WHERE id = ?').bind(orderId),
+        activityLogStmt(db, {
+          actor,
+          actionType: 'order_deleted',
+          orderId,
+          orderNumber: String(order.orderNumber),
+          summary: `حذف الطلب ${String(order.orderNumber)} (${String(order.groomName)}) والمهام المرتبطة به`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        }),
+      ]);
+      return jsonResponse({ deleted: true });
+    }
+
     // ----------------------------------------------------------------
     // Tasks
     // ----------------------------------------------------------------
@@ -1480,6 +1671,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const orderId = sanitizeText(body.orderId, 128);
       const assigneeId = sanitizeText(body.assigneeId, 128);
       const taskType = sanitizeText(body.taskType, 100);
+      const segments = parseSegmentsValue(body.segments);
       const description = sanitizeText(body.description, 2000) || null;
       const assignedDate = sanitizeText(body.assignedDate, 20);
       const startDate = sanitizeText(body.startDate, 20);
@@ -1512,11 +1704,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
             `INSERT INTO tasks (
               id, orderId, orderNumber, groomName, eventType, packageType,
               weddingDate, weddingTime, eventLocation, clientDeliveryDate, clientDeliveryTime,
-              taskType, assigneeId, assigneeName, assigneeRole, description,
+              taskType, assigneeId, assigneeName, assigneeRole, segments, description,
               assignedDate, startDate, dueDate, dueTime,
               agreedAmount, paidAmount, remainingAmount, paymentStatus, status,
               adminNotes, createdBy, createdAt, updatedAt
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
           )
           .bind(
             id,
@@ -1534,6 +1726,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
             assignee.uid,
             assignee.fullName,
             assignee.role,
+            JSON.stringify(segments),
             description,
             assignedDate,
             startDate,
@@ -1559,13 +1752,174 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           orderNumber: String(order.orderNumber),
           taskId: id,
           taskTitle: taskType,
-          summary: `إسناد مهمة "${taskType}" إلى ${assignee.fullName} بمستحق ${agreed} ر.س`,
+          summary: `إسناد مهمة "${taskType}" إلى ${assignee.fullName} بمستحق ${agreed} ر.س${segments.length ? ` (الفقرات: ${segments.join('، ')})` : ''}`,
           riyadhTimestamp: riyadh.display,
           nowIso: riyadh.iso,
         }),
       ]);
 
       return jsonResponse({ taskId: id }, 201);
+    }
+
+    const taskMatch = path.match(/^\/tasks\/([^/]+)$/);
+    if (taskMatch && method === 'PATCH') {
+      requireAdmin(actor);
+      const taskId = sanitizeText(decodeURIComponent(taskMatch[1]), 128);
+      const body = await readJsonBody(request);
+      const task = await db.prepare('SELECT * FROM tasks WHERE id = ?').bind(taskId).first<Record<string, unknown>>();
+      if (!task) throw new HttpError(404, 'المهمة غير موجودة.');
+
+      const taskType = sanitizeText(body.taskType ?? task.taskType, 100);
+      if (taskType.length < 2) throw new HttpError(400, 'يرجى تحديد نوع المهمة.');
+
+      const assigneeId = sanitizeText(body.assigneeId ?? task.assigneeId, 128);
+      const assignee = await db.prepare('SELECT * FROM users WHERE uid = ?').bind(assigneeId).first<DbUserRow>();
+      if (!assignee || assignee.status !== 'active') {
+        throw new HttpError(400, 'الموظف أو المتعاون غير موجود أو موقوف.');
+      }
+      if (assignee.role === 'admin') {
+        throw new HttpError(400, 'يجب إسناد المهمة إلى موظف أو متعاون.');
+      }
+
+      const segments =
+        body.segments !== undefined
+          ? parseSegmentsValue(body.segments)
+          : parseSegmentsValue(task.segments);
+      const description = sanitizeText(body.description ?? task.description, 2000) || null;
+      const assignedDate = sanitizeText(body.assignedDate ?? task.assignedDate, 20);
+      const startDate = sanitizeText(body.startDate ?? task.startDate, 20);
+      const dueDate = sanitizeText(body.dueDate ?? task.dueDate, 20);
+      const dueTime = sanitizeText(body.dueTime ?? task.dueTime, 20);
+      const safeAgreed = Math.max(0, Number(body.agreedAmount ?? task.agreedAmount) || 0);
+      const paidAmount = Number(task.paidAmount || 0);
+      if (safeAgreed < paidAmount) {
+        throw new HttpError(400, 'لا يمكن تقليص قيمة المستحق لأقل من المبلغ المصروف فعلياً.');
+      }
+      const newRemaining = Number((safeAgreed - paidAmount).toFixed(2));
+      const paymentStatus = newRemaining <= 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
+      const adminNotes = sanitizeText(body.adminNotes ?? task.adminNotes, 2000) || null;
+      const riyadh = getRiyadhParts();
+
+      await db.batch([
+        db
+          .prepare(
+            `UPDATE tasks SET
+              taskType = ?, assigneeId = ?, assigneeName = ?, assigneeRole = ?,
+              segments = ?, description = ?, assignedDate = ?, startDate = ?,
+              dueDate = ?, dueTime = ?, agreedAmount = ?, remainingAmount = ?,
+              paymentStatus = ?, adminNotes = ?, updatedAt = ?
+             WHERE id = ?`
+          )
+          .bind(
+            taskType,
+            assignee.uid,
+            assignee.fullName,
+            assignee.role,
+            JSON.stringify(segments),
+            description,
+            assignedDate,
+            startDate,
+            dueDate,
+            dueTime,
+            safeAgreed,
+            newRemaining,
+            paymentStatus,
+            adminNotes,
+            riyadh.iso,
+            taskId
+          ),
+        activityLogStmt(db, {
+          actor,
+          actionType: 'task_updated',
+          orderId: String(task.orderId),
+          orderNumber: String(task.orderNumber),
+          taskId,
+          taskTitle: taskType,
+          summary: `تعديل المهمة "${taskType}" (${assignee.fullName}) — المستحق: ${safeAgreed} ر.س`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        }),
+      ]);
+
+      return jsonResponse({ ok: true });
+    }
+
+    if (taskMatch && method === 'DELETE') {
+      requireAdmin(actor);
+      const taskId = sanitizeText(decodeURIComponent(taskMatch[1]), 128);
+      const task = await db.prepare('SELECT * FROM tasks WHERE id = ?').bind(taskId).first<Record<string, unknown>>();
+      if (!task) throw new HttpError(404, 'المهمة غير موجودة.');
+
+      const payCount = await db
+        .prepare('SELECT COUNT(*) as cnt FROM payments WHERE taskId = ?')
+        .bind(taskId)
+        .first<{ cnt: number }>();
+      if (Number(task.paidAmount || 0) > 0 || Number(payCount?.cnt || 0) > 0) {
+        throw new HttpError(
+          400,
+          'لا يمكن حذف مهمة مرتبطة بعمليات صرف مالية مسجلة؛ حفاظاً على دقة السجلات المحاسبية.'
+        );
+      }
+
+      const orderId = String(task.orderId);
+      const riyadh = getRiyadhParts();
+      await db.batch([
+        db.prepare('DELETE FROM deliveries WHERE taskId = ?').bind(taskId),
+        db.prepare('DELETE FROM tasks WHERE id = ?').bind(taskId),
+      ]);
+
+      const order = await db
+        .prepare('SELECT * FROM weddingOrders WHERE id = ?')
+        .bind(orderId)
+        .first<Record<string, unknown>>();
+      if (order) {
+        const counts = await db
+          .prepare(
+            `SELECT COUNT(*) as totalCnt,
+                    SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approvedCnt
+             FROM tasks WHERE orderId = ?`
+          )
+          .bind(orderId)
+          .first<{ totalCnt: number; approvedCnt: number | null }>();
+        const totalCnt = Number(counts?.totalCnt || 0);
+        const approvedCnt = Number(counts?.approvedCnt || 0);
+        const allApproved = totalCnt > 0 && approvedCnt >= totalCnt;
+        const nextDeliveryStatus =
+          order.clientDeliveryStatus === 'delivered'
+            ? 'delivered'
+            : allApproved
+              ? 'ready_for_delivery'
+              : 'not_delivered';
+        const nextOrderStatus =
+          totalCnt === 0
+            ? 'new'
+            : order.clientDeliveryStatus === 'delivered' && allApproved
+              ? 'completed'
+              : allApproved
+                ? 'ready_for_client'
+                : 'in_progress';
+
+        await db
+          .prepare(
+            `UPDATE weddingOrders SET totalTasksCount = ?, approvedTasksCount = ?, clientDeliveryStatus = ?, orderStatus = ?, updatedAt = ? WHERE id = ?`
+          )
+          .bind(totalCnt, approvedCnt, nextDeliveryStatus, nextOrderStatus, riyadh.iso, orderId)
+          .run();
+      }
+
+      await activityLogStmt(db, {
+        actor,
+        actionType: 'task_deleted',
+        orderId,
+        orderNumber: String(task.orderNumber),
+        taskId,
+        taskTitle: String(task.taskType),
+        summary: `حذف المهمة "${String(task.taskType)}" (${String(task.assigneeName)}) من الطلب ${String(task.orderNumber)}`,
+        riyadhTimestamp: riyadh.display,
+        nowIso: riyadh.iso,
+      }).run();
+
+      return jsonResponse({ deleted: true });
     }
 
     const taskCompMatch = path.match(/^\/tasks\/([^/]+)\/compensation$/);
@@ -2036,6 +2390,205 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       ]);
 
       return jsonResponse({ receiptNumber: receipt }, 201);
+    }
+
+    // ----------------------------------------------------------------
+    // Admin Purchases (Services & General)
+    // ----------------------------------------------------------------
+    if (method === 'POST' && path === '/purchases') {
+      requireAdmin(actor);
+      const body = await readJsonBody(request);
+      const category = body.category;
+      if (category !== 'services' && category !== 'general') {
+        throw new HttpError(400, 'يرجى تحديد تصنيف المشتريات (خدمات أو عامة).');
+      }
+      const title = sanitizeText(body.title, 180);
+      const vendorName = sanitizeText(body.vendorName, 140) || null;
+      const orderId = sanitizeText(body.orderId, 128) || null;
+      const amount = Number(Number(body.amount).toFixed(2));
+      const riyadh = getRiyadhParts();
+      const purchaseDate = sanitizeText(body.purchaseDate, 20) || riyadh.date;
+      const paymentMethod = sanitizeText(body.paymentMethod, 60);
+      const invoiceReference = sanitizeText(body.invoiceReference, 100) || null;
+      const notes = sanitizeText(body.notes, 1500) || null;
+
+      if (title.length < 2) throw new HttpError(400, 'يرجى كتابة اسم البند أو المشتريات (حرفان على الأقل).');
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new HttpError(400, 'يجب أن يكون مبلغ الشراء أكبر من صفر.');
+      }
+      if (paymentMethod.length < 2) throw new HttpError(400, 'يرجى تحديد طريقة الدفع.');
+
+      let orderNumber: string | null = null;
+      if (orderId) {
+        const order = await db
+          .prepare('SELECT orderNumber FROM weddingOrders WHERE id = ?')
+          .bind(orderId)
+          .first<{ orderNumber: string }>();
+        if (!order) throw new HttpError(404, 'الطلب المرتبط غير موجود.');
+        orderNumber = order.orderNumber;
+      }
+
+      const counterRow = await db
+        .prepare('SELECT nextNumber FROM counters WHERE id = ?')
+        .bind('purchases')
+        .first<{ nextNumber: number }>();
+      const nextNum = counterRow ? Number(counterRow.nextNumber) : 1;
+      const purchaseNumber = `PUR-${String(nextNum).padStart(4, '0')}`;
+      const id = generateServerId('pur');
+
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO counters (id, nextNumber, updatedAt)
+             VALUES ('purchases', ?, ?)
+             ON CONFLICT(id) DO UPDATE SET nextNumber = excluded.nextNumber, updatedAt = excluded.updatedAt`
+          )
+          .bind(nextNum + 1, riyadh.iso),
+        db
+          .prepare(
+            `INSERT INTO purchases (
+              id, purchaseNumber, category, title, vendorName, orderId, orderNumber,
+              amount, purchaseDate, paymentMethod, invoiceReference, notes,
+              createdBy, createdByName, createdAt, updatedAt
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            id,
+            purchaseNumber,
+            category,
+            title,
+            vendorName,
+            orderId,
+            orderNumber,
+            amount,
+            purchaseDate,
+            paymentMethod,
+            invoiceReference,
+            notes,
+            actor.uid,
+            actor.fullName,
+            riyadh.iso,
+            riyadh.iso
+          ),
+        activityLogStmt(db, {
+          actor,
+          actionType: 'purchase_created',
+          orderId,
+          orderNumber,
+          summary: `تسجيل عملية شراء ${purchaseNumber} (${category === 'services' ? 'خدمات' : 'عامة'}): ${title} بمبلغ ${amount} ر.س`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        }),
+      ]);
+
+      const purchase = await db.prepare('SELECT * FROM purchases WHERE id = ?').bind(id).first();
+      return jsonResponse({ purchase }, 201);
+    }
+
+    const purchaseMatch = path.match(/^\/purchases\/([^/]+)$/);
+    if (purchaseMatch && method === 'PATCH') {
+      requireAdmin(actor);
+      const purchaseId = sanitizeText(decodeURIComponent(purchaseMatch[1]), 128);
+      const body = await readJsonBody(request);
+      const existing = await db
+        .prepare('SELECT * FROM purchases WHERE id = ?')
+        .bind(purchaseId)
+        .first<Record<string, unknown>>();
+      if (!existing) throw new HttpError(404, 'سجل الشراء غير موجود.');
+
+      const category = body.category ?? existing.category;
+      if (category !== 'services' && category !== 'general') {
+        throw new HttpError(400, 'تصنيف المشتريات غير صالح.');
+      }
+      const title = sanitizeText(body.title ?? existing.title, 180);
+      const vendorName = sanitizeText(body.vendorName ?? existing.vendorName, 140) || null;
+      const orderId =
+        body.orderId !== undefined
+          ? sanitizeText(body.orderId, 128) || null
+          : (existing.orderId as string | null);
+      const amount = Number(Number(body.amount ?? existing.amount).toFixed(2));
+      const purchaseDate = sanitizeText(body.purchaseDate ?? existing.purchaseDate, 20);
+      const paymentMethod = sanitizeText(body.paymentMethod ?? existing.paymentMethod, 60);
+      const invoiceReference = sanitizeText(body.invoiceReference ?? existing.invoiceReference, 100) || null;
+      const notes = sanitizeText(body.notes ?? existing.notes, 1500) || null;
+
+      if (title.length < 2) throw new HttpError(400, 'يرجى كتابة اسم البند أو المشتريات.');
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new HttpError(400, 'يجب أن يكون مبلغ الشراء أكبر من صفر.');
+      }
+
+      let orderNumber: string | null = null;
+      if (orderId) {
+        const order = await db
+          .prepare('SELECT orderNumber FROM weddingOrders WHERE id = ?')
+          .bind(orderId)
+          .first<{ orderNumber: string }>();
+        if (!order) throw new HttpError(404, 'الطلب المرتبط غير موجود.');
+        orderNumber = order.orderNumber;
+      }
+
+      const riyadh = getRiyadhParts();
+      await db.batch([
+        db
+          .prepare(
+            `UPDATE purchases SET
+              category = ?, title = ?, vendorName = ?, orderId = ?, orderNumber = ?,
+              amount = ?, purchaseDate = ?, paymentMethod = ?, invoiceReference = ?, notes = ?, updatedAt = ?
+             WHERE id = ?`
+          )
+          .bind(
+            category,
+            title,
+            vendorName,
+            orderId,
+            orderNumber,
+            amount,
+            purchaseDate,
+            paymentMethod,
+            invoiceReference,
+            notes,
+            riyadh.iso,
+            purchaseId
+          ),
+        activityLogStmt(db, {
+          actor,
+          actionType: 'purchase_updated',
+          orderId,
+          orderNumber,
+          summary: `تعديل سجل شراء ${String(existing.purchaseNumber)}: ${title} (${amount} ر.س)`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        }),
+      ]);
+
+      const purchase = await db.prepare('SELECT * FROM purchases WHERE id = ?').bind(purchaseId).first();
+      return jsonResponse({ purchase });
+    }
+
+    if (purchaseMatch && method === 'DELETE') {
+      requireAdmin(actor);
+      const purchaseId = sanitizeText(decodeURIComponent(purchaseMatch[1]), 128);
+      const existing = await db
+        .prepare('SELECT * FROM purchases WHERE id = ?')
+        .bind(purchaseId)
+        .first<Record<string, unknown>>();
+      if (!existing) throw new HttpError(404, 'سجل الشراء غير موجود.');
+
+      const riyadh = getRiyadhParts();
+      await db.batch([
+        db.prepare('DELETE FROM purchases WHERE id = ?').bind(purchaseId),
+        activityLogStmt(db, {
+          actor,
+          actionType: 'purchase_deleted',
+          orderId: (existing.orderId as string | null) ?? null,
+          orderNumber: (existing.orderNumber as string | null) ?? null,
+          summary: `حذف سجل شراء ${String(existing.purchaseNumber)}: ${String(existing.title)}`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        }),
+      ]);
+
+      return jsonResponse({ deleted: true });
     }
 
     if (method === 'POST' && path === '/reports/audit-export') {

@@ -16,6 +16,7 @@ import {
   X,
   UserCheck,
   Award,
+  ShoppingBag,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../types/models';
@@ -29,6 +30,7 @@ export type AdminTab =
   | 'team'
   | 'payroll'
   | 'payments_log'
+  | 'purchases'
   | 'reports'
   | 'activity'
   | 'settings';
@@ -56,6 +58,7 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'team', label: 'فريق العمل', icon: Users },
   { id: 'payroll', label: 'المستحقات المالية', icon: Wallet },
   { id: 'payments_log', label: 'سجل الصرف', icon: ReceiptText },
+  { id: 'purchases', label: 'المشتريات', icon: ShoppingBag },
   { id: 'reports', label: 'التقارير', icon: BarChart3 },
   { id: 'activity', label: 'سجل العمليات', icon: History },
   { id: 'settings', label: 'الإعدادات', icon: Settings },
@@ -99,7 +102,7 @@ export function SidebarLayout({
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] flex flex-col lg:flex-row" dir="rtl">
+    <div className="min-h-screen bg-[#F6F7F9] flex flex-col lg:flex-row app-shell-print-hide" dir="rtl">
       {/* Mobile Header */}
       <div className="lg:hidden bg-[#0B132B] text-white px-4 py-3 flex items-center justify-between no-print">
         <div className="flex items-center gap-2.5">
@@ -198,9 +201,6 @@ export function SidebarLayout({
         <header className="bg-white border-b border-[#E4E7EC] px-6 py-4 flex items-center justify-between gap-4 no-print">
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold text-[#0B132B] truncate">{pageTitle}</h1>
-            <div className="text-xs text-slate-500 mt-0.5">
-              التوقيت المعتمد: الرياض (Asia/Riyadh) · العملة: الريال السعودي (ر.س)
-            </div>
           </div>
           {primaryAction && <div className="shrink-0">{primaryAction}</div>}
         </header>

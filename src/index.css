@@ -46,8 +46,35 @@
     display: block !important;
   }
 
+  body.printing-invoice .app-shell-print-hide {
+    display: none !important;
+  }
+
+  body.printing-invoice .invoice-modal-backdrop {
+    position: static !important;
+    inset: auto !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  body.printing-invoice .invoice-modal-card {
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  body.printing-invoice #electronic-invoice-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
   @page {
-    size: A4 landscape;
-    margin: 14mm;
+    size: A4;
+    margin: 12mm;
   }
 }

@@ -16,7 +16,8 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [groomName, setGroomName] = useState('');
-  const [brideName, setBrideName] = useState('');
+  const [coordinatorName, setCoordinatorName] = useState('');
+  const [coordinatorPhone, setCoordinatorPhone] = useState('');
   const [eventType, setEventType] = useState('حفل زفاف');
   const [weddingDate, setWeddingDate] = useState(today);
   const [weddingTime, setWeddingTime] = useState('20:00');
@@ -45,7 +46,8 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
           customerName,
           customerPhone,
           groomName,
-          brideName,
+          coordinatorName,
+          coordinatorPhone,
           eventType,
           weddingDate,
           weddingTime,
@@ -147,15 +149,29 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              اسم العروس (اختياري)
+              اسم المنسق (اختياري)
             </label>
             <input
               type="text"
               maxLength={120}
-              value={brideName}
-              onChange={(e) => setBrideName(e.target.value)}
-              placeholder="اختياري"
+              value={coordinatorName}
+              onChange={(e) => setCoordinatorName(e.target.value)}
+              placeholder="اسم منسق الحفل"
               className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              رقم جوال المنسق (اختياري)
+            </label>
+            <input
+              type="text"
+              maxLength={30}
+              value={coordinatorPhone}
+              onChange={(e) => setCoordinatorPhone(e.target.value)}
+              placeholder="05XXXXXXXX"
+              className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+              dir="ltr"
             />
           </div>
           <div>
@@ -314,7 +330,7 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
           ) : (
             <>
               <PlusCircle className="w-4 h-4 text-[#DFC388]" />
-              <span>إنشاء بطاقة الطلب وتوزيع المهام</span>
+              <span>إنشاء الطلب وإصدار الفاتورة الإلكترونية</span>
             </>
           )}
         </button>

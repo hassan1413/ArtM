@@ -4,7 +4,6 @@ import {
   User as UserIcon,
   ShieldAlert,
   LogOut,
-  Camera,
   Eye,
   EyeOff,
   Phone,
@@ -374,19 +373,6 @@ export function LoginView() {
           className="absolute inset-0 w-full h-full object-cover opacity-75"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0B132B] via-[#0B132B]/55 to-[#0B132B]/25" />
-        <div className="relative z-10 p-14 max-w-2xl text-white">
-          <div className="inline-flex items-center gap-2 text-xs text-[#DFC388] mb-3">
-            <Camera className="w-4 h-4" />
-            <span>الرياض · التوقيت المعتمد Asia/Riyadh · الريال السعودي SAR</span>
-          </div>
-          <h2 className="font-display text-4xl font-bold leading-snug mb-3 text-balance">
-            إدارة متكاملة لباقات الزواج من الحجز وحتى التسليم النهائي
-          </h2>
-          <p className="text-sm text-slate-200 leading-relaxed max-w-xl">
-            توزيع مهام التصوير الفوتوغرافي والفيديو وتصميم الدعوات والمونتاج، متابعة المواعيد
-            واعتماد التسليمات، وإدارة المستحقات المالية بدقة محاسبية كاملة.
-          </p>
-        </div>
       </div>
     </div>
   );

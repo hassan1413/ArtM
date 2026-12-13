@@ -308,6 +308,18 @@ export function StaffPortal({
                               {task.dueDate} {task.dueTime}
                             </span>
                           </div>
+                          {task.segments && task.segments.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                              {task.segments.map((seg) => (
+                                <span
+                                  key={seg}
+                                  className="px-2 py-0.5 rounded-md bg-[#0B132B]/5 border border-[#C5A059]/40 text-[11px] font-semibold text-[#0B132B]"
+                                >
+                                  {seg}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-4">
                           <span className="text-xs font-mono-tabular font-semibold text-[#0B132B]">
@@ -381,7 +393,21 @@ export function StaffPortal({
                           <td className="py-3 px-4 font-mono-tabular font-semibold text-[#0B132B]">
                             {task.orderNumber}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#0B132B]">{task.taskType}</td>
+                          <td className="py-3 px-4 font-semibold text-[#0B132B]">
+                            <div>{task.taskType}</div>
+                            {task.segments && task.segments.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {task.segments.map((seg) => (
+                                  <span
+                                    key={seg}
+                                    className="px-1.5 py-0.5 rounded-md bg-[#F6F7F9] border border-[#E4E7EC] text-[10px] font-semibold text-slate-700"
+                                  >
+                                    {seg}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
                           <td className="py-3 px-4 text-xs text-slate-600">
                             <div>{task.groomName}</div>
                             <div className="text-slate-400">{task.packageType}</div>
@@ -891,6 +917,22 @@ export function StaffPortal({
                 </div>
               </div>
             </div>
+
+            {liveSelectedTask.segments && liveSelectedTask.segments.length > 0 && (
+              <div className="p-3.5 rounded-lg bg-[#0B132B]/[0.03] border border-[#C5A059]/40 text-xs">
+                <div className="font-bold text-[#0B132B] mb-2">الفقرات المحددة للتنفيذ:</div>
+                <div className="flex flex-wrap gap-2">
+                  {liveSelectedTask.segments.map((seg) => (
+                    <span
+                      key={seg}
+                      className="px-2.5 py-1 rounded-md bg-white border border-[#C5A059]/60 font-semibold text-[#0B132B]"
+                    >
+                      {seg}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {liveSelectedTask.description && (
               <div className="p-3.5 rounded-lg bg-[#F6F7F9] text-xs text-slate-700 leading-relaxed">

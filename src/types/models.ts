@@ -13,6 +13,7 @@ export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
 export type ClientDeliveryStatus = 'not_delivered' | 'ready_for_delivery' | 'delivered';
 export type OrderStatus = 'new' | 'in_progress' | 'ready_for_client' | 'completed';
 export type PaymentEntryType = 'disbursement' | 'reversal';
+export type PurchaseCategory = 'services' | 'general';
 
 export interface UserAccount {
   uid: string;
@@ -63,6 +64,8 @@ export interface WeddingOrder {
   customerPhone: string;
   groomName: string;
   brideName?: string;
+  coordinatorName?: string;
+  coordinatorPhone?: string;
   eventType: string;
   weddingDate: string;
   weddingTime: string;
@@ -104,6 +107,7 @@ export interface ProductionTask {
   assigneeId: string;
   assigneeName: string;
   assigneeRole: 'employee' | 'freelancer';
+  segments?: string[];
   description?: string;
   assignedDate: string;
   startDate: string;
@@ -189,12 +193,32 @@ export interface ActivityLog {
   createdAt?: unknown;
 }
 
+export interface PurchaseRecord {
+  id: string;
+  purchaseNumber: string;
+  category: PurchaseCategory;
+  title: string;
+  vendorName?: string | null;
+  orderId?: string | null;
+  orderNumber?: string | null;
+  amount: number;
+  purchaseDate: string;
+  paymentMethod: string;
+  invoiceReference?: string | null;
+  notes?: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SystemSettings {
   studioName: string;
   specialties: string[];
   taskTypes: string[];
   packageTypes: string[];
   paymentMethods: string[];
+  taskSegments?: string[];
   updatedAt?: unknown;
 }
 
@@ -227,6 +251,18 @@ export const DEFAULT_PAYMENT_METHODS = [
   'نقدي',
   'شيك',
 ];
+
+export const DEFAULT_TASK_SEGMENTS = [
+  'حلاق',
+  'العصر',
+  'التبركات',
+  'تركيب اللمبات',
+];
+
+export const PURCHASE_CATEGORY_LABELS: Record<PurchaseCategory, string> = {
+  services: 'الخدمات',
+  general: 'عامة',
+};
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'إداري / مدير',

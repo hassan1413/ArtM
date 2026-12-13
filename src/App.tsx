@@ -6,12 +6,13 @@ import { useStudioData } from './hooks/useStudioData';
 import { LoginView } from './components/LoginView';
 import { AdminTab, SidebarLayout, StaffTab } from './components/SidebarLayout';
 import { AdminDashboard } from './components/AdminDashboard';
-import { OrdersListView } from './components/OrdersListView';
+import { OrderModalInitialTab, OrdersListView } from './components/OrdersListView';
 import { CreateOrderView } from './components/CreateOrderView';
 import { OrderDetailModal } from './components/OrderDetailModal';
 import { AdminTasksReviewView } from './components/AdminTasksReviewView';
 import { TeamManagementView } from './components/TeamManagementView';
 import { PayrollView } from './components/PayrollView';
+import { PurchasesView } from './components/PurchasesView';
 import { CalendarView } from './components/CalendarView';
 import { ActivityLogView } from './components/ActivityLogView';
 import { ReportsView } from './components/ReportsView';
@@ -27,6 +28,7 @@ const ADMIN_TITLES: Record<AdminTab, string> = {
   team: 'إدارة فريق العمل',
   payroll: 'المستحقات المالية',
   payments_log: 'سجل عمليات الصرف',
+  purchases: 'مشتريات الخدمات والمشتريات العامة',
   reports: 'التقارير المالية والإدارية',
   activity: 'سجل العمليات',
   settings: 'إعدادات النظام',
@@ -41,13 +43,19 @@ const STAFF_TITLES: Record<StaffTab, string> = {
   my_account: 'حسابي',
 };
 
+interface SelectedOrderState {
+  orderId: string;
+  initialTab: OrderModalInitialTab;
+  justCreated?: boolean;
+}
+
 function MainShell() {
   const { authReady, profile } = useAuth();
   const data = useStudioData(profile, authReady);
 
   const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
   const [staffTab, setStaffTab] = useState<StaffTab>('home');
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [selectedOrderState, setSelectedOrderState] = useState<SelectedOrderState | null>(null);
 
   if (!authReady) {
     return (
@@ -70,9 +78,13 @@ function MainShell() {
     return <LoginView />;
   }
 
-  const activeOrder = selectedOrderId
-    ? data.orders.find((o) => o.id === selectedOrderId) || null
+  const activeOrder = selectedOrderState
+    ? data.orders.find((o) => o.id === selectedOrderState.orderId) || null
     : null;
+
+  const openOrder = (orderId: string, initialTab: OrderModalInitialTab = 'team', justCreated = false) => {
+    setSelectedOrderState({ orderId, initialTab, justCreated });
+  };
 
   if (profile.role !== 'admin') {
     return (
@@ -98,110 +110,123 @@ function MainShell() {
   }
 
   return (
-    <SidebarLayout
-      activeTab={adminTab}
-      onSelectTab={(tab) => setAdminTab(tab as AdminTab)}
-      pageTitle={ADMIN_TITLES[adminTab]}
-      primaryAction={
-        adminTab !== 'create_order' ? (
-          <button
-            type="button"
-            onClick={() => setAdminTab('create_order')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B132B] text-white text-xs font-semibold hover:bg-[#162246] whitespace-nowrap"
-          >
-            <PlusCircle className="w-4 h-4 text-[#DFC388]" />
-            <span>إنشاء طلب جديد</span>
-          </button>
-        ) : undefined
-      }
-    >
-      {data.loading ? (
-        <div className="p-10 text-center text-sm text-slate-500">
-          جاري تحميل بيانات النظام...
-        </div>
-      ) : (
-        <>
-          {adminTab === 'dashboard' && (
-            <AdminDashboard
-              orders={data.orders}
-              tasks={data.tasks}
-              staff={data.staff}
-              onOpenOrder={(id) => setSelectedOrderId(id)}
-              onNavigateTab={(t) => setAdminTab(t as AdminTab)}
-            />
-          )}
+    <>
+      <SidebarLayout
+        activeTab={adminTab}
+        onSelectTab={(tab) => setAdminTab(tab as AdminTab)}
+        pageTitle={ADMIN_TITLES[adminTab]}
+        primaryAction={
+          adminTab !== 'create_order' ? (
+            <button
+              type="button"
+              onClick={() => setAdminTab('create_order')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B132B] text-white text-xs font-semibold hover:bg-[#162246] whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4 text-[#DFC388]" />
+              <span>إنشاء طلب جديد</span>
+            </button>
+          ) : undefined
+        }
+      >
+        {data.loading ? (
+          <div className="p-10 text-center text-sm text-slate-500">
+            جاري تحميل بيانات النظام...
+          </div>
+        ) : (
+          <>
+            {adminTab === 'dashboard' && (
+              <AdminDashboard
+                orders={data.orders}
+                tasks={data.tasks}
+                staff={data.staff}
+                onOpenOrder={(id) => openOrder(id, 'team')}
+                onNavigateTab={(t) => setAdminTab(t as AdminTab)}
+              />
+            )}
 
-          {adminTab === 'orders' && (
-            <OrdersListView
-              orders={data.orders}
-              tasks={data.tasks}
-              staff={data.staff}
-              settings={data.settings}
-              onOpenOrder={(id) => setSelectedOrderId(id)}
-              onCreateNew={() => setAdminTab('create_order')}
-            />
-          )}
+            {adminTab === 'orders' && (
+              <OrdersListView
+                orders={data.orders}
+                tasks={data.tasks}
+                staff={data.staff}
+                settings={data.settings}
+                onOpenOrder={(id, tab) => openOrder(id, tab || 'team')}
+                onCreateNew={() => setAdminTab('create_order')}
+              />
+            )}
 
-          {adminTab === 'create_order' && (
-            <CreateOrderView
-              actor={profile}
-              settings={data.settings}
-              onOrderCreated={(orderId) => {
-                setAdminTab('orders');
-                setSelectedOrderId(orderId);
-              }}
-            />
-          )}
+            {adminTab === 'create_order' && (
+              <CreateOrderView
+                actor={profile}
+                settings={data.settings}
+                onOrderCreated={(orderId) => {
+                  setAdminTab('orders');
+                  openOrder(orderId, 'invoice', true);
+                }}
+              />
+            )}
 
-          {adminTab === 'tasks' && (
-            <AdminTasksReviewView
-              tasks={data.tasks}
-              actor={profile}
-              onOpenOrder={(id) => setSelectedOrderId(id)}
-            />
-          )}
+            {adminTab === 'tasks' && (
+              <AdminTasksReviewView
+                tasks={data.tasks}
+                staff={data.staff}
+                settings={data.settings}
+                actor={profile}
+                onOpenOrder={(id) => openOrder(id, 'team')}
+              />
+            )}
 
-          {adminTab === 'calendar' && (
-            <CalendarView
-              orders={data.orders}
-              tasks={data.tasks}
-              onOpenOrder={(id) => setSelectedOrderId(id)}
-            />
-          )}
+            {adminTab === 'calendar' && (
+              <CalendarView
+                orders={data.orders}
+                tasks={data.tasks}
+                onOpenOrder={(id) => openOrder(id, 'team')}
+              />
+            )}
 
-          {adminTab === 'team' && (
-            <TeamManagementView
-              staff={data.staff}
-              tasks={data.tasks}
-              settings={data.settings}
-              actor={profile}
-            />
-          )}
+            {adminTab === 'team' && (
+              <TeamManagementView
+                staff={data.staff}
+                tasks={data.tasks}
+                settings={data.settings}
+                actor={profile}
+              />
+            )}
 
-          {(adminTab === 'payroll' || adminTab === 'payments_log') && (
-            <PayrollView
-              mode={adminTab}
-              tasks={data.tasks}
-              payments={data.payments}
-              settings={data.settings}
-              actor={profile}
-            />
-          )}
+            {(adminTab === 'payroll' || adminTab === 'payments_log') && (
+              <PayrollView
+                mode={adminTab}
+                tasks={data.tasks}
+                payments={data.payments}
+                settings={data.settings}
+                actor={profile}
+              />
+            )}
 
-          {adminTab === 'reports' && (
-            <ReportsView
-              orders={data.orders}
-              tasks={data.tasks}
-              staff={data.staff}
-              payments={data.payments}
-            />
-          )}
+            {adminTab === 'purchases' && (
+              <PurchasesView
+                purchases={data.purchases}
+                orders={data.orders}
+                settings={data.settings}
+                onOpenOrder={(id) => openOrder(id, 'team')}
+              />
+            )}
 
-          {adminTab === 'activity' && <ActivityLogView logs={data.activityLogs} />}
+            {adminTab === 'reports' && (
+              <ReportsView
+                orders={data.orders}
+                tasks={data.tasks}
+                staff={data.staff}
+                payments={data.payments}
+              />
+            )}
 
-          {adminTab === 'settings' && <SettingsView settings={data.settings} />}
-        </>
-      )}
+            {adminTab === 'activity' && <ActivityLogView logs={data.activityLogs} />}
+
+            {adminTab === 'settings' && <SettingsView settings={data.settings} />}
+          </>
+        )}
+      </SidebarLayout>
 
       {activeOrder && (
         <OrderDetailModal
@@ -210,10 +235,12 @@ function MainShell() {
           staff={data.staff}
           settings={data.settings}
           actor={profile}
-          onClose={() => setSelectedOrderId(null)}
+          initialTab={selectedOrderState?.initialTab || 'team'}
+          justCreated={Boolean(selectedOrderState?.justCreated)}
+          onClose={() => setSelectedOrderState(null)}
         />
       )}
-    </SidebarLayout>
+    </>
   );
 }
 

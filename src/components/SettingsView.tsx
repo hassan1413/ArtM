@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, Save, KeyRound } from 'lucide-react';
-import { SystemSettings } from '../types/models';
+import { DEFAULT_TASK_SEGMENTS, SystemSettings } from '../types/models';
 import { updateSystemSettings } from '../services/artMomentService';
 import { useAuth } from '../context/AuthContext';
 
@@ -12,11 +12,17 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
   const [taskTypes, setTaskTypes] = useState<string[]>(settings.taskTypes);
   const [packageTypes, setPackageTypes] = useState<string[]>(settings.packageTypes);
   const [paymentMethods, setPaymentMethods] = useState<string[]>(settings.paymentMethods);
+  const [taskSegments, setTaskSegments] = useState<string[]>(
+    settings.taskSegments && settings.taskSegments.length > 0
+      ? settings.taskSegments
+      : DEFAULT_TASK_SEGMENTS
+  );
 
   const [newSpecialty, setNewSpecialty] = useState('');
   const [newTaskType, setNewTaskType] = useState('');
   const [newPackageType, setNewPackageType] = useState('');
   const [newPaymentMethod, setNewPaymentMethod] = useState('');
+  const [newTaskSegment, setNewTaskSegment] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -38,6 +44,7 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
         taskTypes,
         packageTypes,
         paymentMethods,
+        taskSegments,
       });
       setSavedMsg('تم حفظ إعدادات النظام والتخصصات والباقات بنجاح.');
     } finally {
@@ -181,6 +188,14 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
             newPaymentMethod,
             setNewPaymentMethod,
             'إضافة وسيلة دفع...'
+          )}
+          {renderEditableList(
+            'فقرات تنفيذ المهام (اختيار متعدد عند إسناد المهمة)',
+            taskSegments,
+            setTaskSegments,
+            newTaskSegment,
+            setNewTaskSegment,
+            'إضافة فقرة جديدة (مثل: حلاق، العصر...)'
           )}
         </div>
 

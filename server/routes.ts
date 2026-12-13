@@ -4,6 +4,7 @@ import {
   DEFAULT_PACKAGE_TYPES,
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SPECIALTIES,
+  DEFAULT_TASK_SEGMENTS,
   DEFAULT_TASK_TYPES,
   type DbUserRow,
   db,
@@ -110,6 +111,38 @@ class HttpError extends Error {
   }
 }
 
+function parseSegmentsValue(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => sanitizeText(item, 80)).filter(Boolean).slice(0, 30);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => sanitizeText(item, 80)).filter(Boolean).slice(0, 30);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizeOrderRow(row: Record<string, unknown>) {
+  return {
+    ...row,
+    coordinatorName: row.coordinatorName ?? row.brideName ?? '',
+    coordinatorPhone: row.coordinatorPhone ?? '',
+  };
+}
+
+function normalizeTaskRow(row: Record<string, unknown>) {
+  return {
+    ...row,
+    segments: parseSegmentsValue(row.segments),
+  };
+}
+
 function getSettingsRow() {
   const row = db.prepare('SELECT * FROM settings WHERE id = ?').get('global') as
     | {
@@ -118,6 +151,7 @@ function getSettingsRow() {
         taskTypes: string;
         packageTypes: string;
         paymentMethods: string;
+        taskSegments?: string | null;
         updatedAt: string;
       }
     | undefined;
@@ -128,7 +162,17 @@ function getSettingsRow() {
       taskTypes: DEFAULT_TASK_TYPES,
       packageTypes: DEFAULT_PACKAGE_TYPES,
       paymentMethods: DEFAULT_PAYMENT_METHODS,
+      taskSegments: DEFAULT_TASK_SEGMENTS,
     };
+  }
+  let taskSegments = DEFAULT_TASK_SEGMENTS;
+  if (row.taskSegments) {
+    try {
+      const parsed = JSON.parse(row.taskSegments);
+      if (Array.isArray(parsed) && parsed.length > 0) taskSegments = parsed as string[];
+    } catch {
+      taskSegments = DEFAULT_TASK_SEGMENTS;
+    }
   }
   return {
     studioName: row.studioName,
@@ -136,6 +180,7 @@ function getSettingsRow() {
     taskTypes: JSON.parse(row.taskTypes) as string[],
     packageTypes: JSON.parse(row.packageTypes) as string[],
     paymentMethods: JSON.parse(row.paymentMethods) as string[],
+    taskSegments,
     updatedAt: row.updatedAt,
   };
 }
@@ -471,10 +516,18 @@ export function createStudioRouter(hmacSecret: string): express.Router {
     const settings = getSettingsRow();
 
     if (actor.role === 'admin') {
-      const orders = db
-        .prepare('SELECT * FROM weddingOrders ORDER BY orderNumber DESC LIMIT 300')
-        .all();
-      const tasks = db.prepare('SELECT * FROM tasks ORDER BY dueDate ASC LIMIT 400').all();
+      const orders = (
+        db.prepare('SELECT * FROM weddingOrders ORDER BY orderNumber DESC LIMIT 300').all() as Record<
+          string,
+          unknown
+        >[]
+      ).map(normalizeOrderRow);
+      const tasks = (
+        db.prepare('SELECT * FROM tasks ORDER BY dueDate ASC LIMIT 400').all() as Record<
+          string,
+          unknown
+        >[]
+      ).map(normalizeTaskRow);
       const staffRows = db
         .prepare('SELECT * FROM users ORDER BY fullName ASC LIMIT 200')
         .all() as unknown as DbUserRow[];
@@ -488,6 +541,9 @@ export function createStudioRouter(hmacSecret: string): express.Router {
       const activityLogs = db
         .prepare('SELECT * FROM activityLogs ORDER BY riyadhTimestamp DESC LIMIT 400')
         .all();
+      const purchases = db
+        .prepare('SELECT * FROM purchases ORDER BY purchaseDate DESC, createdAt DESC LIMIT 400')
+        .all();
 
       res.json({
         orders,
@@ -496,15 +552,18 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         payments,
         deliveries,
         activityLogs,
+        purchases,
         settings,
       });
       return;
     }
 
     // Employee or Freelancer: strictly scoped
-    const tasks = db
-      .prepare('SELECT * FROM tasks WHERE assigneeId = ? ORDER BY dueDate ASC LIMIT 300')
-      .all(actor.uid);
+    const tasks = (
+      db
+        .prepare('SELECT * FROM tasks WHERE assigneeId = ? ORDER BY dueDate ASC LIMIT 300')
+        .all(actor.uid) as Record<string, unknown>[]
+    ).map(normalizeTaskRow);
     const payments = db
       .prepare(
         'SELECT * FROM payments WHERE recipientId = ? ORDER BY paymentDate DESC, paymentTime DESC LIMIT 300'
@@ -524,6 +583,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
       payments,
       deliveries,
       activityLogs,
+      purchases: [],
       settings,
     });
   });
@@ -884,16 +944,18 @@ export function createStudioRouter(hmacSecret: string): express.Router {
       const taskTypes = cleanList(req.body?.taskTypes, 100, 30, DEFAULT_TASK_TYPES);
       const packageTypes = cleanList(req.body?.packageTypes, 120, 30, DEFAULT_PACKAGE_TYPES);
       const paymentMethods = cleanList(req.body?.paymentMethods, 60, 20, DEFAULT_PAYMENT_METHODS);
+      const taskSegments = cleanList(req.body?.taskSegments, 80, 30, DEFAULT_TASK_SEGMENTS);
 
       db.prepare(
-        `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, updatedAt)
-         VALUES ('global', ?, ?, ?, ?, ?, ?)
+        `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
+         VALUES ('global', ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            studioName = excluded.studioName,
            specialties = excluded.specialties,
            taskTypes = excluded.taskTypes,
            packageTypes = excluded.packageTypes,
            paymentMethods = excluded.paymentMethods,
+           taskSegments = excluded.taskSegments,
            updatedAt = excluded.updatedAt`
       ).run(
         studioName.length >= 2 ? studioName : 'ART MOMENT',
@@ -901,6 +963,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         JSON.stringify(taskTypes),
         JSON.stringify(packageTypes),
         JSON.stringify(paymentMethods),
+        JSON.stringify(taskSegments),
         new Date().toISOString()
       );
 
@@ -919,7 +982,8 @@ export function createStudioRouter(hmacSecret: string): express.Router {
       const customerName = sanitizeText(req.body?.customerName, 120);
       const customerPhone = sanitizeText(req.body?.customerPhone, 30);
       const groomName = sanitizeText(req.body?.groomName, 120);
-      const brideName = sanitizeText(req.body?.brideName, 120);
+      const coordinatorName = sanitizeText(req.body?.coordinatorName ?? req.body?.brideName, 120);
+      const coordinatorPhone = sanitizeText(req.body?.coordinatorPhone, 30);
       const eventType = sanitizeText(req.body?.eventType, 80);
       const weddingDate = sanitizeText(req.body?.weddingDate, 20);
       const weddingTime = sanitizeText(req.body?.weddingTime, 20);
@@ -964,11 +1028,12 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         db.prepare(
           `INSERT INTO weddingOrders (
             id, orderNumber, customerId, customerName, customerPhone, groomName, brideName,
+            coordinatorName, coordinatorPhone,
             eventType, weddingDate, weddingTime, eventLocation, packageType, packageDescription,
             packageTotal, clientPaidAmount, clientRemainingAmount, agreedDeliveryDate, agreedDeliveryTime,
             adminNotes, clientDeliveryStatus, orderStatus, totalTasksCount, approvedTasksCount,
             createdBy, createdAt, updatedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_delivered', 'new', 0, 0, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_delivered', 'new', 0, 0, ?, ?, ?)`
         ).run(
           orderId,
           formattedNum,
@@ -976,7 +1041,9 @@ export function createStudioRouter(hmacSecret: string): express.Router {
           customerName,
           customerPhone,
           groomName,
-          brideName || null,
+          coordinatorName || null,
+          coordinatorName || null,
+          coordinatorPhone || null,
           eventType,
           weddingDate,
           weddingTime,
@@ -1033,8 +1100,18 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         const customerName = sanitizeText(req.body?.customerName ?? order.customerName, 120);
         const customerPhone = sanitizeText(req.body?.customerPhone ?? order.customerPhone, 30);
         const groomName = sanitizeText(req.body?.groomName ?? order.groomName, 120);
-        const brideName = sanitizeText(req.body?.brideName ?? order.brideName, 120) || null;
+        const coordinatorName =
+          sanitizeText(req.body?.coordinatorName ?? req.body?.brideName ?? order.coordinatorName ?? order.brideName, 120) ||
+          null;
+        const coordinatorPhone =
+          sanitizeText(req.body?.coordinatorPhone ?? order.coordinatorPhone, 30) || null;
+        const eventType = sanitizeText(req.body?.eventType ?? order.eventType, 80);
+        const weddingDate = sanitizeText(req.body?.weddingDate ?? order.weddingDate, 20);
+        const weddingTime = sanitizeText(req.body?.weddingTime ?? order.weddingTime, 20);
         const eventLocation = sanitizeText(req.body?.eventLocation ?? order.eventLocation, 200);
+        const packageType = sanitizeText(req.body?.packageType ?? order.packageType, 120);
+        const packageDescription =
+          sanitizeText(req.body?.packageDescription ?? order.packageDescription, 2000) || null;
         const total = Math.max(0, Number(req.body?.packageTotal ?? order.packageTotal));
         const paid = Math.min(total, Math.max(0, Number(req.body?.clientPaidAmount ?? order.clientPaidAmount)));
         const remaining = Number((total - paid).toFixed(2));
@@ -1048,24 +1125,57 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         );
         const adminNotes = sanitizeText(req.body?.adminNotes ?? order.adminNotes, 2000) || null;
 
+        if (customerName.length < 2) throw new HttpError(400, 'يجب أن يتكون اسم العميل من حرفين على الأقل.');
+        if (customerPhone.length < 5) throw new HttpError(400, 'يرجى إدخال رقم جوال عميل صحيح.');
+        if (groomName.length < 2) throw new HttpError(400, 'يجب أن يتكون اسم العريس من حرفين على الأقل.');
+        if (eventLocation.length < 2) throw new HttpError(400, 'يرجى إدخال موقع المناسبة.');
+
         db.prepare(
           `UPDATE weddingOrders SET
             customerName = ?, customerPhone = ?, groomName = ?, brideName = ?,
-            eventLocation = ?, packageTotal = ?, clientPaidAmount = ?, clientRemainingAmount = ?,
+            coordinatorName = ?, coordinatorPhone = ?,
+            eventType = ?, weddingDate = ?, weddingTime = ?, eventLocation = ?,
+            packageType = ?, packageDescription = ?,
+            packageTotal = ?, clientPaidAmount = ?, clientRemainingAmount = ?,
             agreedDeliveryDate = ?, agreedDeliveryTime = ?, adminNotes = ?, updatedAt = ?
            WHERE id = ?`
         ).run(
           customerName,
           customerPhone,
           groomName,
-          brideName,
+          coordinatorName,
+          coordinatorName,
+          coordinatorPhone,
+          eventType,
+          weddingDate,
+          weddingTime,
           eventLocation,
+          packageType,
+          packageDescription,
           total,
           paid,
           remaining,
           agreedDeliveryDate,
           agreedDeliveryTime,
           adminNotes,
+          riyadh.iso,
+          orderId
+        );
+
+        db.prepare(
+          `UPDATE tasks SET
+            groomName = ?, eventType = ?, packageType = ?, weddingDate = ?, weddingTime = ?,
+            eventLocation = ?, clientDeliveryDate = ?, clientDeliveryTime = ?, updatedAt = ?
+           WHERE orderId = ?`
+        ).run(
+          groomName,
+          eventType,
+          packageType,
+          weddingDate,
+          weddingTime,
+          eventLocation,
+          agreedDeliveryDate,
+          agreedDeliveryTime,
           riyadh.iso,
           orderId
         );
@@ -1090,6 +1200,54 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         return;
       }
       res.status(500).json({ error: 'تعذر تحديث بيانات الطلب.' });
+    }
+  });
+
+  router.delete('/orders/:orderId', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const orderId = sanitizeText(req.params.orderId, 128);
+      const riyadh = getRiyadhParts();
+
+      runInTransaction(() => {
+        const order = db.prepare('SELECT * FROM weddingOrders WHERE id = ?').get(orderId) as
+          | Record<string, unknown>
+          | undefined;
+        if (!order) throw new HttpError(404, 'الطلب غير موجود.');
+
+        const payCount = db
+          .prepare('SELECT COUNT(*) as cnt FROM payments WHERE orderId = ?')
+          .get(orderId) as { cnt: number };
+        if (Number(payCount?.cnt || 0) > 0) {
+          throw new HttpError(
+            400,
+            'لا يمكن حذف طلب مرتبط بحركات صرف مالية مسجلة؛ حفاظاً على دقة السجلات المحاسبية.'
+          );
+        }
+
+        db.prepare('UPDATE purchases SET orderId = NULL, orderNumber = NULL WHERE orderId = ?').run(orderId);
+        db.prepare('DELETE FROM deliveries WHERE orderId = ?').run(orderId);
+        db.prepare('DELETE FROM tasks WHERE orderId = ?').run(orderId);
+        db.prepare('DELETE FROM weddingOrders WHERE id = ?').run(orderId);
+
+        insertActivityLog({
+          actor,
+          actionType: 'order_deleted',
+          orderId,
+          orderNumber: String(order.orderNumber),
+          summary: `حذف الطلب ${String(order.orderNumber)} (${String(order.groomName)}) والمهام المرتبطة به`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        });
+      });
+
+      res.json({ deleted: true });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'تعذر حذف الطلب.' });
     }
   });
 
@@ -1189,6 +1347,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
       const orderId = sanitizeText(req.body?.orderId, 128);
       const assigneeId = sanitizeText(req.body?.assigneeId, 128);
       const taskType = sanitizeText(req.body?.taskType, 100);
+      const segments = parseSegmentsValue(req.body?.segments);
       const description = sanitizeText(req.body?.description, 2000) || null;
       const assignedDate = sanitizeText(req.body?.assignedDate, 20);
       const startDate = sanitizeText(req.body?.startDate, 20);
@@ -1223,11 +1382,11 @@ export function createStudioRouter(hmacSecret: string): express.Router {
           `INSERT INTO tasks (
             id, orderId, orderNumber, groomName, eventType, packageType,
             weddingDate, weddingTime, eventLocation, clientDeliveryDate, clientDeliveryTime,
-            taskType, assigneeId, assigneeName, assigneeRole, description,
+            taskType, assigneeId, assigneeName, assigneeRole, segments, description,
             assignedDate, startDate, dueDate, dueTime,
             agreedAmount, paidAmount, remainingAmount, paymentStatus, status,
             adminNotes, createdBy, createdAt, updatedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
         ).run(
           id,
           orderId,
@@ -1244,6 +1403,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
           assignee.uid,
           assignee.fullName,
           assignee.role,
+          JSON.stringify(segments),
           description,
           assignedDate,
           startDate,
@@ -1275,7 +1435,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
           orderNumber: String(order.orderNumber),
           taskId: id,
           taskTitle: taskType,
-          summary: `إسناد مهمة "${taskType}" إلى ${assignee.fullName} بمستحق ${agreed} ر.س`,
+          summary: `إسناد مهمة "${taskType}" إلى ${assignee.fullName} بمستحق ${agreed} ر.س${segments.length ? ` (الفقرات: ${segments.join('، ')})` : ''}`,
           riyadhTimestamp: riyadh.display,
           nowIso: riyadh.iso,
         });
@@ -1290,6 +1450,182 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         return;
       }
       res.status(500).json({ error: 'تعذر إسناد المهمة.' });
+    }
+  });
+
+  router.patch('/tasks/:taskId', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const taskId = sanitizeText(req.params.taskId, 128);
+      const riyadh = getRiyadhParts();
+
+      runInTransaction(() => {
+        const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as
+          | Record<string, unknown>
+          | undefined;
+        if (!task) throw new HttpError(404, 'المهمة غير موجودة.');
+
+        const taskType = sanitizeText(req.body?.taskType ?? task.taskType, 100);
+        if (taskType.length < 2) throw new HttpError(400, 'يرجى تحديد نوع المهمة.');
+
+        const assigneeId = sanitizeText(req.body?.assigneeId ?? task.assigneeId, 128);
+        const assignee = db.prepare('SELECT * FROM users WHERE uid = ?').get(assigneeId) as
+          | DbUserRow
+          | undefined;
+        if (!assignee || assignee.status !== 'active') {
+          throw new HttpError(400, 'الموظف أو المتعاون غير موجود أو موقوف.');
+        }
+        if (assignee.role === 'admin') {
+          throw new HttpError(400, 'يجب إسناد المهمة إلى موظف أو متعاون.');
+        }
+
+        const segments =
+          req.body?.segments !== undefined
+            ? parseSegmentsValue(req.body.segments)
+            : parseSegmentsValue(task.segments);
+        const description = sanitizeText(req.body?.description ?? task.description, 2000) || null;
+        const assignedDate = sanitizeText(req.body?.assignedDate ?? task.assignedDate, 20);
+        const startDate = sanitizeText(req.body?.startDate ?? task.startDate, 20);
+        const dueDate = sanitizeText(req.body?.dueDate ?? task.dueDate, 20);
+        const dueTime = sanitizeText(req.body?.dueTime ?? task.dueTime, 20);
+        const safeAgreed = Math.max(0, Number(req.body?.agreedAmount ?? task.agreedAmount) || 0);
+        const paidAmount = Number(task.paidAmount || 0);
+        if (safeAgreed < paidAmount) {
+          throw new HttpError(400, 'لا يمكن تقليص قيمة المستحق لأقل من المبلغ المصروف فعلياً.');
+        }
+        const newRemaining = Number((safeAgreed - paidAmount).toFixed(2));
+        const paymentStatus = newRemaining <= 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
+        const adminNotes = sanitizeText(req.body?.adminNotes ?? task.adminNotes, 2000) || null;
+
+        db.prepare(
+          `UPDATE tasks SET
+            taskType = ?, assigneeId = ?, assigneeName = ?, assigneeRole = ?,
+            segments = ?, description = ?, assignedDate = ?, startDate = ?,
+            dueDate = ?, dueTime = ?, agreedAmount = ?, remainingAmount = ?,
+            paymentStatus = ?, adminNotes = ?, updatedAt = ?
+           WHERE id = ?`
+        ).run(
+          taskType,
+          assignee.uid,
+          assignee.fullName,
+          assignee.role,
+          JSON.stringify(segments),
+          description,
+          assignedDate,
+          startDate,
+          dueDate,
+          dueTime,
+          safeAgreed,
+          newRemaining,
+          paymentStatus,
+          adminNotes,
+          riyadh.iso,
+          taskId
+        );
+
+        insertActivityLog({
+          actor,
+          actionType: 'task_updated',
+          orderId: String(task.orderId),
+          orderNumber: String(task.orderNumber),
+          taskId,
+          taskTitle: taskType,
+          summary: `تعديل المهمة "${taskType}" (${assignee.fullName}) — المستحق: ${safeAgreed} ر.س`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        });
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'تعذر تعديل المهمة.' });
+    }
+  });
+
+  router.delete('/tasks/:taskId', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const taskId = sanitizeText(req.params.taskId, 128);
+      const riyadh = getRiyadhParts();
+
+      runInTransaction(() => {
+        const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as
+          | Record<string, unknown>
+          | undefined;
+        if (!task) throw new HttpError(404, 'المهمة غير موجودة.');
+
+        const payCount = db
+          .prepare('SELECT COUNT(*) as cnt FROM payments WHERE taskId = ?')
+          .get(taskId) as { cnt: number };
+        if (Number(task.paidAmount || 0) > 0 || Number(payCount?.cnt || 0) > 0) {
+          throw new HttpError(
+            400,
+            'لا يمكن حذف مهمة مرتبطة بعمليات صرف مالية مسجلة؛ حفاظاً على دقة السجلات المحاسبية.'
+          );
+        }
+
+        const orderId = String(task.orderId);
+        db.prepare('DELETE FROM deliveries WHERE taskId = ?').run(taskId);
+        db.prepare('DELETE FROM tasks WHERE id = ?').run(taskId);
+
+        const order = db.prepare('SELECT * FROM weddingOrders WHERE id = ?').get(orderId) as
+          | Record<string, unknown>
+          | undefined;
+        if (order) {
+          const counts = db
+            .prepare(
+              `SELECT COUNT(*) as totalCnt,
+                      SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approvedCnt
+               FROM tasks WHERE orderId = ?`
+            )
+            .get(orderId) as { totalCnt: number; approvedCnt: number | null };
+          const totalCnt = Number(counts?.totalCnt || 0);
+          const approvedCnt = Number(counts?.approvedCnt || 0);
+          const allApproved = totalCnt > 0 && approvedCnt >= totalCnt;
+          const nextDeliveryStatus =
+            order.clientDeliveryStatus === 'delivered'
+              ? 'delivered'
+              : allApproved
+                ? 'ready_for_delivery'
+                : 'not_delivered';
+          const nextOrderStatus =
+            totalCnt === 0
+              ? 'new'
+              : order.clientDeliveryStatus === 'delivered' && allApproved
+                ? 'completed'
+                : allApproved
+                  ? 'ready_for_client'
+                  : 'in_progress';
+
+          db.prepare(
+            `UPDATE weddingOrders SET totalTasksCount = ?, approvedTasksCount = ?, clientDeliveryStatus = ?, orderStatus = ?, updatedAt = ? WHERE id = ?`
+          ).run(totalCnt, approvedCnt, nextDeliveryStatus, nextOrderStatus, riyadh.iso, orderId);
+        }
+
+        insertActivityLog({
+          actor,
+          actionType: 'task_deleted',
+          orderId,
+          orderNumber: String(task.orderNumber),
+          taskId,
+          taskTitle: String(task.taskType),
+          summary: `حذف المهمة "${String(task.taskType)}" (${String(task.assigneeName)}) من الطلب ${String(task.orderNumber)}`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        });
+      });
+
+      res.json({ deleted: true });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'تعذر حذف المهمة.' });
     }
   });
 
@@ -1929,6 +2265,223 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         return;
       }
       res.status(500).json({ error: 'تعذر تنفيذ العكس المالي.' });
+    }
+  });
+
+  // ------------------------------------------------------------------
+  // Admin Purchases (Services & General)
+  // ------------------------------------------------------------------
+  router.post('/purchases', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const category = req.body?.category;
+      if (category !== 'services' && category !== 'general') {
+        throw new HttpError(400, 'يرجى تحديد تصنيف المشتريات (خدمات أو عامة).');
+      }
+      const title = sanitizeText(req.body?.title, 180);
+      const vendorName = sanitizeText(req.body?.vendorName, 140) || null;
+      const orderId = sanitizeText(req.body?.orderId, 128) || null;
+      const amount = Number(Number(req.body?.amount).toFixed(2));
+      const purchaseDate = sanitizeText(req.body?.purchaseDate, 20) || getRiyadhParts().date;
+      const paymentMethod = sanitizeText(req.body?.paymentMethod, 60);
+      const invoiceReference = sanitizeText(req.body?.invoiceReference, 100) || null;
+      const notes = sanitizeText(req.body?.notes, 1500) || null;
+
+      if (title.length < 2) throw new HttpError(400, 'يرجى كتابة اسم البند أو المشتريات (حرفان على الأقل).');
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new HttpError(400, 'يجب أن يكون مبلغ الشراء أكبر من صفر.');
+      }
+      if (paymentMethod.length < 2) throw new HttpError(400, 'يرجى تحديد طريقة الدفع.');
+
+      const riyadh = getRiyadhParts();
+      const created = runInTransaction(() => {
+        let orderNumber: string | null = null;
+        if (orderId) {
+          const order = db
+            .prepare('SELECT orderNumber FROM weddingOrders WHERE id = ?')
+            .get(orderId) as { orderNumber: string } | undefined;
+          if (!order) throw new HttpError(404, 'الطلب المرتبط غير موجود.');
+          orderNumber = order.orderNumber;
+        }
+
+        const counterRow = db
+          .prepare('SELECT nextNumber FROM counters WHERE id = ?')
+          .get('purchases') as { nextNumber: number } | undefined;
+        const nextNum = counterRow ? Number(counterRow.nextNumber) : 1;
+        const purchaseNumber = `PUR-${String(nextNum).padStart(4, '0')}`;
+
+        db.prepare(
+          `INSERT INTO counters (id, nextNumber, updatedAt)
+           VALUES ('purchases', ?, ?)
+           ON CONFLICT(id) DO UPDATE SET nextNumber = excluded.nextNumber, updatedAt = excluded.updatedAt`
+        ).run(nextNum + 1, riyadh.iso);
+
+        const id = generateServerId('pur');
+        db.prepare(
+          `INSERT INTO purchases (
+            id, purchaseNumber, category, title, vendorName, orderId, orderNumber,
+            amount, purchaseDate, paymentMethod, invoiceReference, notes,
+            createdBy, createdByName, createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          id,
+          purchaseNumber,
+          category,
+          title,
+          vendorName,
+          orderId,
+          orderNumber,
+          amount,
+          purchaseDate,
+          paymentMethod,
+          invoiceReference,
+          notes,
+          actor.uid,
+          actor.fullName,
+          riyadh.iso,
+          riyadh.iso
+        );
+
+        insertActivityLog({
+          actor,
+          actionType: 'purchase_created',
+          orderId,
+          orderNumber,
+          summary: `تسجيل عملية شراء ${purchaseNumber} (${category === 'services' ? 'خدمات' : 'عامة'}): ${title} بمبلغ ${amount} ر.س`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        });
+
+        return db.prepare('SELECT * FROM purchases WHERE id = ?').get(id);
+      });
+
+      res.status(201).json({ purchase: created });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'تعذر تسجيل عملية الشراء.' });
+    }
+  });
+
+  router.patch('/purchases/:purchaseId', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const purchaseId = sanitizeText(req.params.purchaseId, 128);
+      const riyadh = getRiyadhParts();
+
+      const updated = runInTransaction(() => {
+        const existing = db.prepare('SELECT * FROM purchases WHERE id = ?').get(purchaseId) as
+          | Record<string, unknown>
+          | undefined;
+        if (!existing) throw new HttpError(404, 'سجل الشراء غير موجود.');
+
+        const category = req.body?.category ?? existing.category;
+        if (category !== 'services' && category !== 'general') {
+          throw new HttpError(400, 'تصنيف المشتريات غير صالح.');
+        }
+        const title = sanitizeText(req.body?.title ?? existing.title, 180);
+        const vendorName = sanitizeText(req.body?.vendorName ?? existing.vendorName, 140) || null;
+        const orderId =
+          req.body?.orderId !== undefined
+            ? sanitizeText(req.body.orderId, 128) || null
+            : (existing.orderId as string | null);
+        const amount = Number(Number(req.body?.amount ?? existing.amount).toFixed(2));
+        const purchaseDate = sanitizeText(req.body?.purchaseDate ?? existing.purchaseDate, 20);
+        const paymentMethod = sanitizeText(req.body?.paymentMethod ?? existing.paymentMethod, 60);
+        const invoiceReference =
+          sanitizeText(req.body?.invoiceReference ?? existing.invoiceReference, 100) || null;
+        const notes = sanitizeText(req.body?.notes ?? existing.notes, 1500) || null;
+
+        if (title.length < 2) throw new HttpError(400, 'يرجى كتابة اسم البند أو المشتريات.');
+        if (!Number.isFinite(amount) || amount <= 0) {
+          throw new HttpError(400, 'يجب أن يكون مبلغ الشراء أكبر من صفر.');
+        }
+
+        let orderNumber: string | null = null;
+        if (orderId) {
+          const order = db
+            .prepare('SELECT orderNumber FROM weddingOrders WHERE id = ?')
+            .get(orderId) as { orderNumber: string } | undefined;
+          if (!order) throw new HttpError(404, 'الطلب المرتبط غير موجود.');
+          orderNumber = order.orderNumber;
+        }
+
+        db.prepare(
+          `UPDATE purchases SET
+            category = ?, title = ?, vendorName = ?, orderId = ?, orderNumber = ?,
+            amount = ?, purchaseDate = ?, paymentMethod = ?, invoiceReference = ?, notes = ?, updatedAt = ?
+           WHERE id = ?`
+        ).run(
+          category,
+          title,
+          vendorName,
+          orderId,
+          orderNumber,
+          amount,
+          purchaseDate,
+          paymentMethod,
+          invoiceReference,
+          notes,
+          riyadh.iso,
+          purchaseId
+        );
+
+        insertActivityLog({
+          actor,
+          actionType: 'purchase_updated',
+          orderId,
+          orderNumber,
+          summary: `تعديل سجل شراء ${String(existing.purchaseNumber)}: ${title} (${amount} ر.س)`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        });
+
+        return db.prepare('SELECT * FROM purchases WHERE id = ?').get(purchaseId);
+      });
+
+      res.json({ purchase: updated });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'تعذر تعديل سجل الشراء.' });
+    }
+  });
+
+  router.delete('/purchases/:purchaseId', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const purchaseId = sanitizeText(req.params.purchaseId, 128);
+      const riyadh = getRiyadhParts();
+
+      runInTransaction(() => {
+        const existing = db.prepare('SELECT * FROM purchases WHERE id = ?').get(purchaseId) as
+          | Record<string, unknown>
+          | undefined;
+        if (!existing) throw new HttpError(404, 'سجل الشراء غير موجود.');
+
+        db.prepare('DELETE FROM purchases WHERE id = ?').run(purchaseId);
+        insertActivityLog({
+          actor,
+          actionType: 'purchase_deleted',
+          orderId: (existing.orderId as string | null) ?? null,
+          orderNumber: (existing.orderNumber as string | null) ?? null,
+          summary: `حذف سجل شراء ${String(existing.purchaseNumber)}: ${String(existing.title)}`,
+          riyadhTimestamp: riyadh.display,
+          nowIso: riyadh.iso,
+        });
+      });
+
+      res.json({ deleted: true });
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'تعذر حذف سجل الشراء.' });
     }
   });
 

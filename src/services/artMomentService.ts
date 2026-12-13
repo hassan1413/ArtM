@@ -4,10 +4,13 @@ import {
   DEFAULT_PACKAGE_TYPES,
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SPECIALTIES,
+  DEFAULT_TASK_SEGMENTS,
   DEFAULT_TASK_TYPES,
   DeliveryRecord,
   PaymentTransaction,
   ProductionTask,
+  PurchaseCategory,
+  PurchaseRecord,
   SystemSettings,
   UserAccount,
   UserRole,
@@ -22,6 +25,7 @@ export const DEFAULT_SETTINGS: Omit<SystemSettings, 'updatedAt'> = {
   taskTypes: DEFAULT_TASK_TYPES,
   packageTypes: DEFAULT_PACKAGE_TYPES,
   paymentMethods: DEFAULT_PAYMENT_METHODS,
+  taskSegments: DEFAULT_TASK_SEGMENTS,
 };
 
 export async function updateSystemSettings(settings: Omit<SystemSettings, 'updatedAt'>): Promise<void> {
@@ -185,6 +189,8 @@ export interface CreateOrderInput {
   customerName: string;
   customerPhone: string;
   groomName: string;
+  coordinatorName?: string;
+  coordinatorPhone?: string;
   brideName?: string;
   eventType: string;
   weddingDate: string;
@@ -236,6 +242,13 @@ export async function updateWeddingOrder(
   notifyStudioChanged();
 }
 
+export async function deleteWeddingOrder(orderId: string): Promise<void> {
+  await apiRequest<{ deleted: boolean }>(`/api/orders/${encodeURIComponent(orderId)}`, {
+    method: 'DELETE',
+  });
+  notifyStudioChanged();
+}
+
 // ------------------------------------------------------------
 // Task Assignment & Compensation (Admin)
 // ------------------------------------------------------------
@@ -243,6 +256,7 @@ export interface AssignTaskInput {
   order: WeddingOrder;
   taskType: string;
   assignee: UserAccount;
+  segments?: string[];
   description?: string;
   assignedDate: string;
   startDate: string;
@@ -265,6 +279,7 @@ export async function assignTaskToOrder(
       orderId: input.order.id,
       assigneeId: input.assignee.uid,
       taskType: input.taskType,
+      segments: input.segments || [],
       description: input.description,
       assignedDate: input.assignedDate,
       startDate: input.startDate,
@@ -276,6 +291,37 @@ export async function assignTaskToOrder(
   });
   notifyStudioChanged();
   return res.taskId;
+}
+
+export interface UpdateTaskInput {
+  taskType: string;
+  assigneeId: string;
+  segments: string[];
+  description?: string;
+  assignedDate: string;
+  startDate: string;
+  dueDate: string;
+  dueTime: string;
+  agreedAmount: number;
+  adminNotes?: string;
+}
+
+export async function updateProductionTask(
+  taskId: string,
+  input: UpdateTaskInput
+): Promise<void> {
+  await apiRequest<{ ok: boolean }>(`/api/tasks/${encodeURIComponent(taskId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  notifyStudioChanged();
+}
+
+export async function deleteProductionTask(taskId: string): Promise<void> {
+  await apiRequest<{ deleted: boolean }>(`/api/tasks/${encodeURIComponent(taskId)}`, {
+    method: 'DELETE',
+  });
+  notifyStudioChanged();
 }
 
 export async function updateTaskCompensation(
@@ -436,4 +482,62 @@ export async function fetchOrderDeliveries(orderId: string): Promise<DeliveryRec
     { method: 'GET' }
   );
   return res.deliveries || [];
+}
+
+// ------------------------------------------------------------
+// Admin Purchases (Services & General)
+// ------------------------------------------------------------
+export interface SavePurchaseInput {
+  category: PurchaseCategory;
+  title: string;
+  vendorName?: string;
+  orderId?: string | null;
+  amount: number;
+  purchaseDate: string;
+  paymentMethod: string;
+  invoiceReference?: string;
+  notes?: string;
+}
+
+export async function createPurchase(input: SavePurchaseInput): Promise<PurchaseRecord> {
+  if (sanitizeStr(input.title, 180).length < 2) {
+    throw new Error('يرجى إدخال اسم البند أو المشتريات (حرفان على الأقل).');
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('يجب أن يكون مبلغ الشراء أكبر من صفر.');
+  }
+  const res = await apiRequest<{ purchase: PurchaseRecord }>('/api/purchases', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  notifyStudioChanged();
+  return res.purchase;
+}
+
+export async function updatePurchase(
+  purchaseId: string,
+  input: SavePurchaseInput
+): Promise<PurchaseRecord> {
+  if (sanitizeStr(input.title, 180).length < 2) {
+    throw new Error('يرجى إدخال اسم البند أو المشتريات (حرفان على الأقل).');
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('يجب أن يكون مبلغ الشراء أكبر من صفر.');
+  }
+  const res = await apiRequest<{ purchase: PurchaseRecord }>(
+    `/api/purchases/${encodeURIComponent(purchaseId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }
+  );
+  notifyStudioChanged();
+  return res.purchase;
+}
+
+export async function deletePurchase(purchaseId: string): Promise<void> {
+  await apiRequest<{ deleted: boolean }>(`/api/purchases/${encodeURIComponent(purchaseId)}`, {
+    method: 'DELETE',
+  });
+  notifyStudioChanged();
 }

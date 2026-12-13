@@ -55,6 +55,8 @@ db.exec(`
     customerPhone TEXT NOT NULL,
     groomName TEXT NOT NULL,
     brideName TEXT,
+    coordinatorName TEXT,
+    coordinatorPhone TEXT,
     eventType TEXT NOT NULL,
     weddingDate TEXT NOT NULL,
     weddingTime TEXT NOT NULL,
@@ -96,6 +98,7 @@ db.exec(`
     assigneeId TEXT NOT NULL,
     assigneeName TEXT NOT NULL,
     assigneeRole TEXT NOT NULL CHECK (assigneeRole IN ('employee', 'freelancer')),
+    segments TEXT,
     description TEXT,
     assignedDate TEXT NOT NULL,
     startDate TEXT NOT NULL,
@@ -188,9 +191,44 @@ db.exec(`
     taskTypes TEXT NOT NULL,
     packageTypes TEXT NOT NULL,
     paymentMethods TEXT NOT NULL,
+    taskSegments TEXT,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS purchases (
+    id TEXT PRIMARY KEY,
+    purchaseNumber TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL CHECK (category IN ('services', 'general')),
+    title TEXT NOT NULL,
+    vendorName TEXT,
+    orderId TEXT,
+    orderNumber TEXT,
+    amount REAL NOT NULL,
+    purchaseDate TEXT NOT NULL,
+    paymentMethod TEXT NOT NULL,
+    invoiceReference TEXT,
+    notes TEXT,
+    createdBy TEXT NOT NULL,
+    createdByName TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL
   );
 `);
+
+function ensureColumn(tableName: string, colName: string, colDef: string) {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === colName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
+  }
+}
+
+ensureColumn('weddingOrders', 'coordinatorName', 'TEXT');
+ensureColumn('weddingOrders', 'coordinatorPhone', 'TEXT');
+ensureColumn('tasks', 'segments', 'TEXT');
+ensureColumn('settings', 'taskSegments', 'TEXT');
+db.exec(
+  `UPDATE weddingOrders SET coordinatorName = brideName WHERE coordinatorName IS NULL AND brideName IS NOT NULL`
+);
 
 export const DEFAULT_SPECIALTIES = [
   'مصور فوتوغرافي',
@@ -211,13 +249,16 @@ export const DEFAULT_PACKAGE_TYPES = [
   'باقة الدعوة الرقمية والتوثيق',
 ];
 export const DEFAULT_PAYMENT_METHODS = ['تحويل بنكي', 'STC Pay', 'نقدي', 'شيك'];
+export const DEFAULT_TASK_SEGMENTS = ['حلاق', 'العصر', 'التبركات', 'تركيب اللمبات'];
 
 // Seed default settings once if missing
-const existingSettings = db.prepare('SELECT id FROM settings WHERE id = ?').get('global');
+const existingSettings = db.prepare('SELECT id, taskSegments FROM settings WHERE id = ?').get('global') as
+  | { id: string; taskSegments?: string | null }
+  | undefined;
 if (!existingSettings) {
   db.prepare(
-    `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     'global',
     'ART MOMENT',
@@ -225,7 +266,13 @@ if (!existingSettings) {
     JSON.stringify(DEFAULT_TASK_TYPES),
     JSON.stringify(DEFAULT_PACKAGE_TYPES),
     JSON.stringify(DEFAULT_PAYMENT_METHODS),
+    JSON.stringify(DEFAULT_TASK_SEGMENTS),
     new Date().toISOString()
+  );
+} else if (!existingSettings.taskSegments) {
+  db.prepare('UPDATE settings SET taskSegments = ? WHERE id = ?').run(
+    JSON.stringify(DEFAULT_TASK_SEGMENTS),
+    'global'
   );
 }
 

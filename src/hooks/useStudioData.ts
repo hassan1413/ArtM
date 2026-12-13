@@ -4,6 +4,7 @@ import {
   DeliveryRecord,
   PaymentTransaction,
   ProductionTask,
+  PurchaseRecord,
   SystemSettings,
   UserAccount,
   WeddingOrder,
@@ -18,6 +19,7 @@ export interface StudioDataState {
   payments: PaymentTransaction[];
   deliveries: DeliveryRecord[];
   activityLogs: ActivityLog[];
+  purchases: PurchaseRecord[];
   settings: Omit<SystemSettings, 'updatedAt'>;
   loading: boolean;
 }
@@ -29,6 +31,7 @@ interface StudioStateResponse {
   payments: PaymentTransaction[];
   deliveries: DeliveryRecord[];
   activityLogs: ActivityLog[];
+  purchases?: PurchaseRecord[];
   settings: Omit<SystemSettings, 'updatedAt'>;
 }
 
@@ -39,6 +42,7 @@ export function useStudioData(profile: UserAccount | null, authReady: boolean): 
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
   const [settings, setSettings] = useState<Omit<SystemSettings, 'updatedAt'>>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
 
@@ -56,6 +60,7 @@ export function useStudioData(profile: UserAccount | null, authReady: boolean): 
       setPayments(state.payments || []);
       setDeliveries(state.deliveries || []);
       setActivityLogs(state.activityLogs || []);
+      setPurchases(state.purchases || []);
       setSettings(state.settings || DEFAULT_SETTINGS);
     } catch {
       // Unauthorized errors are handled centrally by apiClient
@@ -72,6 +77,7 @@ export function useStudioData(profile: UserAccount | null, authReady: boolean): 
       setPayments([]);
       setDeliveries([]);
       setActivityLogs([]);
+      setPurchases([]);
       setLoading(false);
       return;
     }
@@ -105,6 +111,7 @@ export function useStudioData(profile: UserAccount | null, authReady: boolean): 
     payments,
     deliveries,
     activityLogs,
+    purchases,
     settings,
     loading,
   };
