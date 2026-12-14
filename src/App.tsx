@@ -168,6 +168,7 @@ function MainShell() {
 
             {adminTab === 'tasks' && (
               <AdminTasksReviewView
+                orders={data.orders}
                 tasks={data.tasks}
                 staff={data.staff}
                 settings={data.settings}

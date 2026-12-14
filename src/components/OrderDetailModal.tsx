@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   FileText,
   Plus,
+  Banknote,
 } from 'lucide-react';
 import {
   ClientDeliveryStatus,
@@ -39,6 +40,7 @@ import {
   deleteProductionTask,
   deleteWeddingOrder,
   fetchOrderDeliveries,
+  markTaskAmountDelivered,
   recordFinalClientDelivery,
   updateProductionTask,
   updateTaskCompensation,
@@ -173,6 +175,13 @@ export function OrderDetailModal({
   // Adjust compensation inline
   const [compEditTask, setCompEditTask] = useState<ProductionTask | null>(null);
   const [compEditAmount, setCompEditAmount] = useState('');
+
+  // Direct Payout Modal
+  const [payoutTask, setPayoutTask] = useState<ProductionTask | null>(null);
+  const [payoutAmount, setPayoutAmount] = useState('');
+  const [payoutMethod, setPayoutMethod] = useState(settings.paymentMethods[0] || 'تحويل بنكي');
+  const [payoutRef, setPayoutRef] = useState('');
+  const [payoutNotes, setPayoutNotes] = useState('');
 
   // Deliveries log
   const [deliveriesHistory, setDeliveriesHistory] = useState<DeliveryRecord[]>([]);
@@ -506,6 +515,45 @@ export function OrderDetailModal({
     }
   };
 
+  const openPayoutModal = (task: ProductionTask) => {
+    setPayoutTask(task);
+    setPayoutAmount(String(task.remainingAmount));
+    setPayoutMethod(settings.paymentMethods[0] || 'تحويل بنكي');
+    setPayoutRef('');
+    setPayoutNotes('');
+  };
+
+  const handleConfirmPayout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payoutTask) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const receipt = await markTaskAmountDelivered(
+        {
+          task: payoutTask,
+          amount: Number(payoutAmount),
+          paymentMethod: payoutMethod,
+          transferReference: payoutRef,
+          notes: payoutNotes,
+        },
+        actor
+      );
+      setFeedback({
+        type: 'ok',
+        text: `تم تسجيل تسليم المبلغ (${formatSAR(Number(payoutAmount))}) إلى ${payoutTask.assigneeName} · إيصال ${receipt}.`,
+      });
+      setPayoutTask(null);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر تسجيل تسليم المبلغ.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const totalTeamCost = orderTasks.reduce((s, t) => s + (t.agreedAmount || 0), 0);
   const approvedCount = orderTasks.filter((t) => t.status === 'approved').length;
   const coordinatorLabel = order.coordinatorName || order.brideName;
@@ -750,6 +798,27 @@ export function OrderDetailModal({
                               <Trash2 className="w-3.5 h-3.5" />
                               حذف
                             </button>
+
+                            {(t.status === 'awaiting_review' || t.status === 'approved') &&
+                              t.remainingAmount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => openPayoutModal(t)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B132B] text-[#DFC388] text-xs font-semibold hover:bg-[#162246]"
+                                >
+                                  <Banknote className="w-3.5 h-3.5" />
+                                  تم تسليم المبلغ
+                                </button>
+                              )}
+
+                            {t.status === 'approved' &&
+                              t.paymentStatus === 'paid' &&
+                              t.agreedAmount > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  تم تسليم المبلغ
+                                </span>
+                              )}
 
                             {t.status === 'awaiting_review' && (
                               <>
@@ -1809,6 +1878,121 @@ export function OrderDetailModal({
                 className="px-4 py-2 rounded-lg bg-[#0B132B] text-white text-xs font-semibold"
               >
                 حفظ المستحق
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Direct Payout Modal */}
+      {payoutTask && (
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4 no-print">
+          <form
+            onSubmit={handleConfirmPayout}
+            className="bg-white border border-[#E4E7EC] rounded-xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[#E4E7EC] pb-3">
+              <h4 className="text-base font-bold text-[#0B132B] flex items-center gap-2">
+                <Banknote className="w-4 h-4 text-[#9B7732]" />
+                تأكيد: تم تسليم المبلغ
+              </h4>
+              <button
+                type="button"
+                onClick={() => setPayoutTask(null)}
+                className="p-1 text-slate-500 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-600 bg-[#F6F7F9] p-3 rounded-lg space-y-1">
+              <div>
+                الموظف / المتعاون: <strong className="text-[#0B132B]">{payoutTask.assigneeName}</strong>
+              </div>
+              <div>
+                المهمة: <strong>{payoutTask.taskType}</strong>
+              </div>
+              <div>
+                المبلغ المتبقي للصرف:{' '}
+                <strong className="font-mono-tabular text-emerald-700">
+                  {formatSAR(payoutTask.remainingAmount)}
+                </strong>
+              </div>
+              {payoutTask.status === 'awaiting_review' && (
+                <div className="pt-1 text-amber-800 font-medium">
+                  ملاحظة: سيتم اعتماد تسليم المواد وتسجيل تسليم المبلغ للموظف في خطوة واحدة.
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  المبلغ المسلّم (ر.س) *
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  max={payoutTask.remainingAmount}
+                  step="0.01"
+                  required
+                  value={payoutAmount}
+                  onChange={(e) => setPayoutAmount(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">طريقة الدفع *</label>
+                <select
+                  value={payoutMethod}
+                  onChange={(e) => setPayoutMethod(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg bg-white"
+                >
+                  {settings.paymentMethods.map((pm) => (
+                    <option key={pm} value={pm}>
+                      {pm}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                مرجع التحويل / الإيصال (اختياري)
+              </label>
+              <input
+                type="text"
+                value={payoutRef}
+                onChange={(e) => setPayoutRef(e.target.value)}
+                placeholder="مثال: رقم الحوالة"
+                className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                ملاحظات الصرف (اختياري)
+              </label>
+              <input
+                type="text"
+                value={payoutNotes}
+                onChange={(e) => setPayoutNotes(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPayoutTask(null)}
+                className="px-4 py-2 rounded-lg border border-[#E4E7EC] text-xs font-semibold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B132B] text-[#DFC388] text-xs font-semibold hover:bg-[#162246] disabled:opacity-50"
+              >
+                <Banknote className="w-3.5 h-3.5" />
+                {busy ? 'جاري التسجيل...' : 'تأكيد: تم تسليم المبلغ'}
               </button>
             </div>
           </form>

@@ -449,6 +449,34 @@ export async function recordTaskPayment(
   return res.receiptNumber;
 }
 
+export interface DeliverTaskAmountInput {
+  task: ProductionTask;
+  amount: number;
+  paymentMethod: string;
+  transferReference?: string;
+  notes?: string;
+  approvalNotes?: string;
+}
+
+export async function markTaskAmountDelivered(
+  input: DeliverTaskAmountInput,
+  actor: UserAccount
+): Promise<string> {
+  if (input.task.status !== 'approved') {
+    await adminApproveTaskDelivery(input.task, input.approvalNotes || '', actor);
+  }
+  return recordTaskPayment(
+    {
+      task: input.task,
+      amount: input.amount,
+      paymentMethod: input.paymentMethod,
+      transferReference: input.transferReference,
+      notes: input.notes,
+    },
+    actor
+  );
+}
+
 export async function reverseTaskPayment(
   originalPayment: PaymentTransaction,
   reason: string,

@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   CalendarDays,
   MapPin,
+  Banknote,
 } from 'lucide-react';
 import {
   DeliveryRecord,
@@ -209,6 +210,19 @@ export function StaffPortal({
     ? tasks.find((t) => t.id === selectedTask.id) || selectedTask
     : null;
 
+  const reversedPaymentIds = new Set(
+    payments
+      .filter((p) => p.entryType === 'reversal' && p.relatedPaymentId)
+      .map((p) => p.relatedPaymentId as string)
+  );
+  const activeDisbursements = payments.filter(
+    (p) => p.entryType === 'disbursement' && !reversedPaymentIds.has(p.id)
+  );
+  const deliveredPaymentTasks = tasks.filter((t) => t.paidAmount > 0);
+  const liveTaskDisbursements = liveSelectedTask
+    ? activeDisbursements.filter((p) => p.taskId === liveSelectedTask.id)
+    : [];
+
   return (
     <div className="space-y-6">
       {feedback && (
@@ -262,6 +276,67 @@ export function StaffPortal({
               </div>
             ))}
           </div>
+
+          {deliveredPaymentTasks.length > 0 && (
+            <section className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
+                  <Banknote className="w-5 h-5 text-emerald-700 shrink-0" />
+                  <span>إشعار مالي: تم تسليمك المبلغ</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('my_earnings')}
+                  className="text-xs font-semibold text-emerald-800 hover:text-emerald-950 underline"
+                >
+                  عرض سجل مستحقاتي
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {deliveredPaymentTasks.slice(0, 6).map((t) => {
+                  const latestPay = activeDisbursements.find((p) => p.taskId === t.id);
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => {
+                        setSelectedTask(t);
+                        setNoteInput(t.assigneeNotes || '');
+                      }}
+                      className="bg-white border border-emerald-200 rounded-lg p-3.5 cursor-pointer hover:border-emerald-400 transition-colors flex items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 text-xs">
+                        <div className="font-bold text-emerald-900">
+                          {t.paymentStatus === 'paid'
+                            ? 'تم تسليمك المبلغ بالكامل'
+                            : 'تم تسليمك دفعة من المبلغ'}
+                        </div>
+                        <div className="text-slate-700 font-semibold">
+                          {t.taskType} ·{' '}
+                          <span className="font-mono-tabular text-[#9B7732]">{t.orderNumber}</span>
+                        </div>
+                        {latestPay && (
+                          <div className="text-[11px] text-slate-500 font-mono-tabular">
+                            {latestPay.paymentMethod} · {latestPay.paymentDate} ·{' '}
+                            {latestPay.receiptNumber}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-left shrink-0">
+                        <div className="font-mono-tabular font-bold text-sm text-emerald-700">
+                          {formatSAR(t.paidAmount)}
+                        </div>
+                        {t.remainingAmount > 0 && (
+                          <div className="font-mono-tabular text-[11px] text-[#9B7732]">
+                            متبقي: {formatSAR(t.remainingAmount)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           <section className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E4E7EC] flex items-center justify-between">
@@ -416,7 +491,16 @@ export function StaffPortal({
                             {task.dueDate} · {task.dueTime}
                           </td>
                           <td className="py-3 px-4 font-mono-tabular font-semibold text-[#0B132B]">
-                            {formatSAR(task.agreedAmount)}
+                            <div>{formatSAR(task.agreedAmount)}</div>
+                            {task.paymentStatus === 'paid' && task.agreedAmount > 0 ? (
+                              <div className="text-[11px] font-semibold text-emerald-700 mt-0.5">
+                                تم تسليمك المبلغ
+                              </div>
+                            ) : task.paymentStatus === 'partial' && task.paidAmount > 0 ? (
+                              <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                                تم تسليمك: {formatSAR(task.paidAmount)}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="py-3 px-4">
                             <TaskStatusLabel status={task.status} overdue={isOverdue} />
@@ -539,6 +623,11 @@ export function StaffPortal({
                         </td>
                         <td className="py-3 px-4">
                           <TaskStatusLabel status={task.status} />
+                          {task.paymentStatus === 'paid' && task.agreedAmount > 0 && (
+                            <div className="text-[11px] font-semibold text-emerald-700 mt-1">
+                              تم تسليمك المبلغ
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -633,7 +722,14 @@ export function StaffPortal({
                         {formatSAR(t.remainingAmount)}
                       </td>
                       <td className="py-3 px-4">
-                        <PaymentStatusLabel status={t.paymentStatus} />
+                        {t.paymentStatus === 'paid' && t.agreedAmount > 0 ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            تم تسليمك المبلغ
+                          </span>
+                        ) : (
+                          <PaymentStatusLabel status={t.paymentStatus} />
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1041,6 +1137,53 @@ export function StaffPortal({
                   تم اعتماد هذه المهمة من المدير بتاريخ ({liveSelectedTask.approvedAtServer}) وأصبحت
                   مؤهلة للصرف المالي.
                 </span>
+              </div>
+            )}
+
+            {liveSelectedTask.paidAmount > 0 && (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-950 space-y-2">
+                <div className="font-bold flex items-center gap-2 text-emerald-900 text-sm">
+                  <Banknote className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    {liveSelectedTask.paymentStatus === 'paid'
+                      ? 'تم تسليمك المبلغ بالكامل'
+                      : 'تم تسليمك دفعة من المبلغ'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  <span>
+                    المبلغ المستلم:{' '}
+                    <strong className="font-mono-tabular text-emerald-800">
+                      {formatSAR(liveSelectedTask.paidAmount)}
+                    </strong>
+                  </span>
+                  {liveSelectedTask.remainingAmount > 0 && (
+                    <span>
+                      المتبقي:{' '}
+                      <strong className="font-mono-tabular text-[#9B7732]">
+                        {formatSAR(liveSelectedTask.remainingAmount)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+                {liveTaskDisbursements.length > 0 && (
+                  <div className="pt-1.5 border-t border-emerald-200/80 space-y-1">
+                    {liveTaskDisbursements.map((pay) => (
+                      <div
+                        key={pay.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-900"
+                      >
+                        <span className="font-mono-tabular">
+                          {pay.receiptNumber} · {pay.paymentMethod}
+                          {pay.transferReference ? ` (${pay.transferReference})` : ''}
+                        </span>
+                        <span className="font-mono-tabular font-semibold">
+                          {formatSAR(pay.amount)} · {pay.paymentDate} {pay.paymentTime}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
