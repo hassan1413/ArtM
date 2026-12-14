@@ -4,9 +4,11 @@ import {
   DEFAULT_PACKAGE_TYPES,
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SPECIALTIES,
+  DEFAULT_TASK_DELIVERY_RULES,
   DEFAULT_TASK_SEGMENTS,
   DEFAULT_TASK_TYPES,
   DeliveryRecord,
+  DueDateMode,
   PaymentTransaction,
   ProductionTask,
   PurchaseCategory,
@@ -26,6 +28,7 @@ export const DEFAULT_SETTINGS: Omit<SystemSettings, 'updatedAt'> = {
   packageTypes: DEFAULT_PACKAGE_TYPES,
   paymentMethods: DEFAULT_PAYMENT_METHODS,
   taskSegments: DEFAULT_TASK_SEGMENTS,
+  taskDeliveryRules: DEFAULT_TASK_DELIVERY_RULES,
 };
 
 export async function updateSystemSettings(settings: Omit<SystemSettings, 'updatedAt'>): Promise<void> {
@@ -262,6 +265,7 @@ export interface AssignTaskInput {
   startDate: string;
   dueDate: string;
   dueTime: string;
+  dueDateMode?: DueDateMode;
   agreedAmount: number;
   adminNotes?: string;
 }
@@ -285,6 +289,7 @@ export async function assignTaskToOrder(
       startDate: input.startDate,
       dueDate: input.dueDate,
       dueTime: input.dueTime,
+      dueDateMode: input.dueDateMode || 'manual',
       agreedAmount: input.agreedAmount,
       adminNotes: input.adminNotes,
     }),
@@ -302,6 +307,7 @@ export interface UpdateTaskInput {
   startDate: string;
   dueDate: string;
   dueTime: string;
+  dueDateMode?: DueDateMode;
   agreedAmount: number;
   adminNotes?: string;
 }

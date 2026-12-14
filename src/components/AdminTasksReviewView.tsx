@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   RotateCcw,
@@ -11,12 +11,14 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_TASK_SEGMENTS,
+  DELIVERY_REFERENCE_LABELS,
+  DueDateMode,
   ProductionTask,
   ROLE_LABELS,
   SystemSettings,
   UserAccount,
 } from '../types/models';
-import { formatSAR, getDeadlineState } from '../utils/riyadhTime';
+import { calculateAutoDueDateTime, formatSAR, getDeadlineState } from '../utils/riyadhTime';
 import {
   adminApproveTaskDelivery,
   adminRequestTaskRevision,
@@ -58,6 +60,7 @@ export function AdminTasksReviewView({
   const [editDesc, setEditDesc] = useState('');
   const [editAssignedDate, setEditAssignedDate] = useState('');
   const [editStartDate, setEditStartDate] = useState('');
+  const [editDueDateMode, setEditDueDateMode] = useState<DueDateMode>('manual');
   const [editDueDate, setEditDueDate] = useState('');
   const [editDueTime, setEditDueTime] = useState('');
   const [editAgreedAmount, setEditAgreedAmount] = useState('0');
@@ -84,6 +87,27 @@ export function AdminTasksReviewView({
     return t.status === filter;
   });
 
+  useEffect(() => {
+    if (!editTask || editDueDateMode !== 'auto') return;
+    const calc = calculateAutoDueDateTime({
+      taskType: editTaskType,
+      rules: settings.taskDeliveryRules,
+      weddingDate: editTask.weddingDate,
+      startDate: editStartDate,
+      assignedDate: editAssignedDate,
+      fallbackDate: editTask.dueDate,
+    });
+    setEditDueDate(calc.dueDate);
+    setEditDueTime(calc.dueTime);
+  }, [
+    editTask,
+    editDueDateMode,
+    editTaskType,
+    settings.taskDeliveryRules,
+    editStartDate,
+    editAssignedDate,
+  ]);
+
   const openEditModal = (t: ProductionTask) => {
     setEditTask(t);
     setEditTaskType(t.taskType);
@@ -93,6 +117,7 @@ export function AdminTasksReviewView({
     setEditDesc(t.description || '');
     setEditAssignedDate(t.assignedDate);
     setEditStartDate(t.startDate);
+    setEditDueDateMode(t.dueDateMode === 'auto' ? 'auto' : 'manual');
     setEditDueDate(t.dueDate);
     setEditDueTime(t.dueTime);
     setEditAgreedAmount(String(t.agreedAmount));
@@ -157,6 +182,7 @@ export function AdminTasksReviewView({
         startDate: editStartDate,
         dueDate: editDueDate,
         dueTime: editDueTime,
+        dueDateMode: editDueDateMode,
         agreedAmount: Number(editAgreedAmount) || 0,
         adminNotes: editAdminNotes,
       });
@@ -195,6 +221,16 @@ export function AdminTasksReviewView({
   };
 
   const allEditSegs = Array.from(new Set([...availableSegments, ...editSegments]));
+  const editAutoRuleInfo = editTask
+    ? calculateAutoDueDateTime({
+        taskType: editTaskType,
+        rules: settings.taskDeliveryRules,
+        weddingDate: editTask.weddingDate,
+        startDate: editStartDate,
+        assignedDate: editAssignedDate,
+        fallbackDate: editTask.dueDate,
+      })
+    : null;
 
   return (
     <div className="space-y-5">
@@ -299,7 +335,10 @@ export function AdminTasksReviewView({
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
-                        {task.dueDate} · {task.dueTime}
+                        <div>{task.dueDate} · {task.dueTime}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {task.dueDateMode === 'auto' ? 'تلقائي' : 'يدوي'}
+                        </div>
                       </td>
                       <td className="py-3 px-4 font-mono-tabular text-xs text-blue-700 whitespace-nowrap">
                         {task.actualDeliveryDate
@@ -542,15 +581,50 @@ export function AdminTasksReviewView({
                   className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+            </div>
+
+            <div className="p-3.5 rounded-lg border border-[#E4E7EC] bg-[#F6F7F9]/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#0B132B]">
+                  وقت تسليم المواد ({editTaskType})
+                </label>
+                <div className="inline-flex rounded-lg border border-[#E4E7EC] bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditDueDateMode('auto')}
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                      editDueDateMode === 'auto'
+                        ? 'bg-[#0B132B] text-[#DFC388]'
+                        : 'text-slate-600 hover:text-[#0B132B]'
+                    }`}
+                  >
+                    تلقائي (حسب نوع التغطية)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditDueDateMode('manual')}
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                      editDueDateMode === 'manual'
+                        ? 'bg-[#0B132B] text-[#DFC388]'
+                        : 'text-slate-600 hover:text-[#0B132B]'
+                    }`}
+                  >
+                    يدوي
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ التسليم</label>
                   <input
                     type="date"
                     required
+                    readOnly={editDueDateMode === 'auto'}
                     value={editDueDate}
                     onChange={(e) => setEditDueDate(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
+                      editDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
+                    }`}
                   />
                 </div>
                 <div>
@@ -558,12 +632,22 @@ export function AdminTasksReviewView({
                   <input
                     type="time"
                     required
+                    readOnly={editDueDateMode === 'auto'}
                     value={editDueTime}
                     onChange={(e) => setEditDueTime(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
+                      editDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
+                    }`}
                   />
                 </div>
               </div>
+              {editDueDateMode === 'auto' && editAutoRuleInfo && (
+                <p className="text-[11px] text-slate-500">
+                  تلقائي: +{editAutoRuleInfo.rule.daysOffset} يوم من{' '}
+                  {DELIVERY_REFERENCE_LABELS[editAutoRuleInfo.rule.referenceBase]} (
+                  <span className="font-mono-tabular">{editAutoRuleInfo.baseDateUsed}</span>).
+                </p>
+              )}
             </div>
 
             <div className="p-3.5 rounded-lg border border-[#E4E7EC] bg-[#F6F7F9]/60 space-y-2.5">

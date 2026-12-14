@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Save, KeyRound } from 'lucide-react';
-import { DEFAULT_TASK_SEGMENTS, SystemSettings } from '../types/models';
+import { Plus, Trash2, Save, KeyRound, Clock } from 'lucide-react';
+import {
+  DEFAULT_TASK_DELIVERY_RULES,
+  DEFAULT_TASK_SEGMENTS,
+  DELIVERY_REFERENCE_LABELS,
+  DeliveryReferenceBase,
+  SystemSettings,
+  TaskDeliveryRule,
+} from '../types/models';
 import { updateSystemSettings } from '../services/artMomentService';
+import { resolveRuleForTaskType } from '../utils/riyadhTime';
 import { useAuth } from '../context/AuthContext';
 
 export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'updatedAt'> }) {
@@ -16,6 +24,18 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
     settings.taskSegments && settings.taskSegments.length > 0
       ? settings.taskSegments
       : DEFAULT_TASK_SEGMENTS
+  );
+  const [taskDeliveryRules, setTaskDeliveryRules] = useState<Record<string, TaskDeliveryRule>>(
+    () => {
+      const initial: Record<string, TaskDeliveryRule> = {
+        ...DEFAULT_TASK_DELIVERY_RULES,
+        ...(settings.taskDeliveryRules || {}),
+      };
+      for (const tt of settings.taskTypes) {
+        initial[tt] = resolveRuleForTaskType(tt, initial);
+      }
+      return initial;
+    }
   );
 
   const [newSpecialty, setNewSpecialty] = useState('');
@@ -33,11 +53,28 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
   const [savingPwd, setSavingPwd] = useState(false);
   const [pwdFeedback, setPwdFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const updateDeliveryRule = (taskTypeKey: string, patch: Partial<TaskDeliveryRule>) => {
+    setTaskDeliveryRules((prev) => {
+      const current = resolveRuleForTaskType(taskTypeKey, prev);
+      return {
+        ...prev,
+        [taskTypeKey]: {
+          ...current,
+          ...patch,
+        },
+      };
+    });
+  };
+
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSavedMsg(null);
     try {
+      const normalizedRules: Record<string, TaskDeliveryRule> = {};
+      for (const tt of taskTypes) {
+        normalizedRules[tt] = resolveRuleForTaskType(tt, taskDeliveryRules);
+      }
       await updateSystemSettings({
         studioName,
         specialties,
@@ -45,8 +82,9 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
         packageTypes,
         paymentMethods,
         taskSegments,
+        taskDeliveryRules: normalizedRules,
       });
-      setSavedMsg('تم حفظ إعدادات النظام والتخصصات والباقات بنجاح.');
+      setSavedMsg('تم حفظ إعدادات النظام والتخصصات ومواعيد التسليم التلقائية بنجاح.');
     } finally {
       setSaving(false);
     }
@@ -197,6 +235,96 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
             setNewTaskSegment,
             'إضافة فقرة جديدة (مثل: حلاق، العصر...)'
           )}
+        </div>
+
+        {/* Automatic Delivery Timing Rules per Coverage/Task Type */}
+        <div className="bg-white border border-[#E4E7EC] rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#0B132B] flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#9B7732]" />
+                <span>أوقات تسليم المواد التلقائية حسب نوع التغطية</span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                تُستخدم هذه القواعد عند اختيار «تحديد تلقائي» لوقت تسليم المواد أثناء إسناد أو تعديل المهام لكل نوع تغطية.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto border border-[#E4E7EC] rounded-lg">
+            <table className="w-full text-right text-xs">
+              <thead className="bg-[#F6F7F9] text-slate-600 border-b border-[#E4E7EC]">
+                <tr>
+                  <th className="py-2.5 px-3 font-semibold">نوع التغطية / المهمة</th>
+                  <th className="py-2.5 px-3 font-semibold">احتساب الموعد من</th>
+                  <th className="py-2.5 px-3 font-semibold">عدد الأيام للتسليم</th>
+                  <th className="py-2.5 px-3 font-semibold">وقت التسليم الافتراضي</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4E7EC]">
+                {taskTypes.map((tt) => {
+                  const rule = resolveRuleForTaskType(tt, taskDeliveryRules);
+                  return (
+                    <tr key={tt} className="hover:bg-[#F6F7F9]/50">
+                      <td className="py-2.5 px-3 font-bold text-[#0B132B] whitespace-nowrap">{tt}</td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={rule.referenceBase}
+                          onChange={(e) =>
+                            updateDeliveryRule(tt, {
+                              referenceBase: e.target.value as DeliveryReferenceBase,
+                            })
+                          }
+                          className="w-full min-w-[170px] px-2.5 py-1.5 text-xs border border-[#E4E7EC] rounded-lg bg-white"
+                        >
+                          {(Object.keys(DELIVERY_REFERENCE_LABELS) as DeliveryReferenceBase[]).map(
+                            (refKey) => (
+                              <option key={refKey} value={refKey}>
+                                {DELIVERY_REFERENCE_LABELS[refKey]}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="inline-flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={0}
+                            max={365}
+                            step={1}
+                            value={rule.daysOffset}
+                            onChange={(e) =>
+                              updateDeliveryRule(tt, {
+                                daysOffset: Math.max(
+                                  0,
+                                  Math.min(365, Math.round(Number(e.target.value) || 0))
+                                ),
+                              })
+                            }
+                            className="w-20 px-2.5 py-1.5 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular bg-white"
+                          />
+                          <span className="text-slate-500">يوم</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="time"
+                          value={rule.defaultTime}
+                          onChange={(e) =>
+                            updateDeliveryRule(tt, {
+                              defaultTime: e.target.value || '18:00',
+                            })
+                          }
+                          className="px-2.5 py-1.5 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular bg-white"
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <button

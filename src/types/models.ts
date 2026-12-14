@@ -14,6 +14,14 @@ export type ClientDeliveryStatus = 'not_delivered' | 'ready_for_delivery' | 'del
 export type OrderStatus = 'new' | 'in_progress' | 'ready_for_client' | 'completed';
 export type PaymentEntryType = 'disbursement' | 'reversal';
 export type PurchaseCategory = 'services' | 'general';
+export type DueDateMode = 'auto' | 'manual';
+export type DeliveryReferenceBase = 'wedding_date' | 'start_date' | 'assigned_date';
+
+export interface TaskDeliveryRule {
+  daysOffset: number;
+  defaultTime: string;
+  referenceBase: DeliveryReferenceBase;
+}
 
 export interface UserAccount {
   uid: string;
@@ -113,6 +121,7 @@ export interface ProductionTask {
   startDate: string;
   dueDate: string;
   dueTime: string;
+  dueDateMode?: DueDateMode;
   agreedAmount: number;
   paidAmount: number;
   remainingAmount: number;
@@ -219,6 +228,7 @@ export interface SystemSettings {
   packageTypes: string[];
   paymentMethods: string[];
   taskSegments?: string[];
+  taskDeliveryRules?: Record<string, TaskDeliveryRule>;
   updatedAt?: unknown;
 }
 
@@ -258,6 +268,35 @@ export const DEFAULT_TASK_SEGMENTS = [
   'التبركات',
   'تركيب اللمبات',
 ];
+
+export const DEFAULT_TASK_DELIVERY_RULES: Record<string, TaskDeliveryRule> = {
+  'التصوير الفوتوغرافي': {
+    daysOffset: 7,
+    defaultTime: '18:00',
+    referenceBase: 'wedding_date',
+  },
+  'تصميم الدعوة': {
+    daysOffset: 3,
+    defaultTime: '18:00',
+    referenceBase: 'assigned_date',
+  },
+  'تصوير الفيديو': {
+    daysOffset: 14,
+    defaultTime: '18:00',
+    referenceBase: 'wedding_date',
+  },
+  'مونتاج الفيديو': {
+    daysOffset: 10,
+    defaultTime: '18:00',
+    referenceBase: 'start_date',
+  },
+};
+
+export const DELIVERY_REFERENCE_LABELS: Record<DeliveryReferenceBase, string> = {
+  wedding_date: 'تاريخ المناسبة (الزواج)',
+  start_date: 'تاريخ بدء العمل',
+  assigned_date: 'تاريخ إسناد المهمة',
+};
 
 export const PURCHASE_CATEGORY_LABELS: Record<PurchaseCategory, string> = {
   services: 'الخدمات',

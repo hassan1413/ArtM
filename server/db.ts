@@ -104,6 +104,7 @@ db.exec(`
     startDate TEXT NOT NULL,
     dueDate TEXT NOT NULL,
     dueTime TEXT NOT NULL,
+    dueDateMode TEXT,
     agreedAmount REAL NOT NULL,
     paidAmount REAL NOT NULL,
     remainingAmount REAL NOT NULL,
@@ -192,6 +193,7 @@ db.exec(`
     packageTypes TEXT NOT NULL,
     paymentMethods TEXT NOT NULL,
     taskSegments TEXT,
+    taskDeliveryRules TEXT,
     updatedAt TEXT NOT NULL
   );
 
@@ -225,7 +227,9 @@ function ensureColumn(tableName: string, colName: string, colDef: string) {
 ensureColumn('weddingOrders', 'coordinatorName', 'TEXT');
 ensureColumn('weddingOrders', 'coordinatorPhone', 'TEXT');
 ensureColumn('tasks', 'segments', 'TEXT');
+ensureColumn('tasks', 'dueDateMode', 'TEXT');
 ensureColumn('settings', 'taskSegments', 'TEXT');
+ensureColumn('settings', 'taskDeliveryRules', 'TEXT');
 db.exec(
   `UPDATE weddingOrders SET coordinatorName = brideName WHERE coordinatorName IS NULL AND brideName IS NOT NULL`
 );
@@ -250,15 +254,26 @@ export const DEFAULT_PACKAGE_TYPES = [
 ];
 export const DEFAULT_PAYMENT_METHODS = ['تحويل بنكي', 'STC Pay', 'نقدي', 'شيك'];
 export const DEFAULT_TASK_SEGMENTS = ['حلاق', 'العصر', 'التبركات', 'تركيب اللمبات'];
+export const DEFAULT_TASK_DELIVERY_RULES: Record<
+  string,
+  { daysOffset: number; defaultTime: string; referenceBase: 'wedding_date' | 'start_date' | 'assigned_date' }
+> = {
+  'التصوير الفوتوغرافي': { daysOffset: 7, defaultTime: '18:00', referenceBase: 'wedding_date' },
+  'تصميم الدعوة': { daysOffset: 3, defaultTime: '18:00', referenceBase: 'assigned_date' },
+  'تصوير الفيديو': { daysOffset: 14, defaultTime: '18:00', referenceBase: 'wedding_date' },
+  'مونتاج الفيديو': { daysOffset: 10, defaultTime: '18:00', referenceBase: 'start_date' },
+};
 
 // Seed default settings once if missing
-const existingSettings = db.prepare('SELECT id, taskSegments FROM settings WHERE id = ?').get('global') as
-  | { id: string; taskSegments?: string | null }
+const existingSettings = db
+  .prepare('SELECT id, taskSegments, taskDeliveryRules FROM settings WHERE id = ?')
+  .get('global') as
+  | { id: string; taskSegments?: string | null; taskDeliveryRules?: string | null }
   | undefined;
 if (!existingSettings) {
   db.prepare(
-    `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, taskDeliveryRules, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     'global',
     'ART MOMENT',
@@ -267,13 +282,22 @@ if (!existingSettings) {
     JSON.stringify(DEFAULT_PACKAGE_TYPES),
     JSON.stringify(DEFAULT_PAYMENT_METHODS),
     JSON.stringify(DEFAULT_TASK_SEGMENTS),
+    JSON.stringify(DEFAULT_TASK_DELIVERY_RULES),
     new Date().toISOString()
   );
-} else if (!existingSettings.taskSegments) {
-  db.prepare('UPDATE settings SET taskSegments = ? WHERE id = ?').run(
-    JSON.stringify(DEFAULT_TASK_SEGMENTS),
-    'global'
-  );
+} else {
+  if (!existingSettings.taskSegments) {
+    db.prepare('UPDATE settings SET taskSegments = ? WHERE id = ?').run(
+      JSON.stringify(DEFAULT_TASK_SEGMENTS),
+      'global'
+    );
+  }
+  if (!existingSettings.taskDeliveryRules) {
+    db.prepare('UPDATE settings SET taskDeliveryRules = ? WHERE id = ?').run(
+      JSON.stringify(DEFAULT_TASK_DELIVERY_RULES),
+      'global'
+    );
+  }
 }
 
 export function hashPassword(password: string): string {

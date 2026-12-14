@@ -4,6 +4,7 @@ import {
   DEFAULT_PACKAGE_TYPES,
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SPECIALTIES,
+  DEFAULT_TASK_DELIVERY_RULES,
   DEFAULT_TASK_SEGMENTS,
   DEFAULT_TASK_TYPES,
   type DbUserRow,
@@ -140,7 +141,55 @@ function normalizeTaskRow(row: Record<string, unknown>) {
   return {
     ...row,
     segments: parseSegmentsValue(row.segments),
+    dueDateMode: row.dueDateMode === 'auto' ? 'auto' : 'manual',
   };
+}
+
+interface ServerTaskDeliveryRule {
+  daysOffset: number;
+  defaultTime: string;
+  referenceBase: 'wedding_date' | 'start_date' | 'assigned_date';
+}
+
+function sanitizeTaskDeliveryRules(
+  rawRules: unknown,
+  taskTypes: string[]
+): Record<string, ServerTaskDeliveryRule> {
+  const source =
+    rawRules && typeof rawRules === 'object' && !Array.isArray(rawRules)
+      ? (rawRules as Record<string, unknown>)
+      : {};
+  const result: Record<string, ServerTaskDeliveryRule> = {};
+  const allKeys = new Set<string>([...taskTypes, ...Object.keys(source)]);
+
+  for (const key of allKeys) {
+    const cleanKey = sanitizeText(key, 100);
+    if (!cleanKey) continue;
+    const entry = source[key];
+    const fallback = DEFAULT_TASK_DELIVERY_RULES[cleanKey] || {
+      daysOffset: 7,
+      defaultTime: '18:00',
+      referenceBase: 'wedding_date' as const,
+    };
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const obj = entry as Record<string, unknown>;
+      const rawDays = Number(obj.daysOffset);
+      const daysOffset = Number.isFinite(rawDays)
+        ? Math.max(0, Math.min(365, Math.round(rawDays)))
+        : fallback.daysOffset;
+      const rawTime = typeof obj.defaultTime === 'string' ? obj.defaultTime.trim() : '';
+      const defaultTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : fallback.defaultTime;
+      const ref = obj.referenceBase;
+      const referenceBase =
+        ref === 'wedding_date' || ref === 'start_date' || ref === 'assigned_date'
+          ? ref
+          : fallback.referenceBase;
+      result[cleanKey] = { daysOffset, defaultTime, referenceBase };
+    } else {
+      result[cleanKey] = fallback;
+    }
+  }
+  return result;
 }
 
 function getSettingsRow() {
@@ -152,6 +201,7 @@ function getSettingsRow() {
         packageTypes: string;
         paymentMethods: string;
         taskSegments?: string | null;
+        taskDeliveryRules?: string | null;
         updatedAt: string;
       }
     | undefined;
@@ -163,8 +213,10 @@ function getSettingsRow() {
       packageTypes: DEFAULT_PACKAGE_TYPES,
       paymentMethods: DEFAULT_PAYMENT_METHODS,
       taskSegments: DEFAULT_TASK_SEGMENTS,
+      taskDeliveryRules: DEFAULT_TASK_DELIVERY_RULES,
     };
   }
+  const taskTypes = JSON.parse(row.taskTypes) as string[];
   let taskSegments = DEFAULT_TASK_SEGMENTS;
   if (row.taskSegments) {
     try {
@@ -174,13 +226,22 @@ function getSettingsRow() {
       taskSegments = DEFAULT_TASK_SEGMENTS;
     }
   }
+  let rawRules: unknown = DEFAULT_TASK_DELIVERY_RULES;
+  if (row.taskDeliveryRules) {
+    try {
+      rawRules = JSON.parse(row.taskDeliveryRules);
+    } catch {
+      rawRules = DEFAULT_TASK_DELIVERY_RULES;
+    }
+  }
   return {
     studioName: row.studioName,
     specialties: JSON.parse(row.specialties) as string[],
-    taskTypes: JSON.parse(row.taskTypes) as string[],
+    taskTypes,
     packageTypes: JSON.parse(row.packageTypes) as string[],
     paymentMethods: JSON.parse(row.paymentMethods) as string[],
     taskSegments,
+    taskDeliveryRules: sanitizeTaskDeliveryRules(rawRules, taskTypes),
     updatedAt: row.updatedAt,
   };
 }
@@ -945,10 +1006,11 @@ export function createStudioRouter(hmacSecret: string): express.Router {
       const packageTypes = cleanList(req.body?.packageTypes, 120, 30, DEFAULT_PACKAGE_TYPES);
       const paymentMethods = cleanList(req.body?.paymentMethods, 60, 20, DEFAULT_PAYMENT_METHODS);
       const taskSegments = cleanList(req.body?.taskSegments, 80, 30, DEFAULT_TASK_SEGMENTS);
+      const taskDeliveryRules = sanitizeTaskDeliveryRules(req.body?.taskDeliveryRules, taskTypes);
 
       db.prepare(
-        `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
-         VALUES ('global', ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, taskDeliveryRules, updatedAt)
+         VALUES ('global', ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            studioName = excluded.studioName,
            specialties = excluded.specialties,
@@ -956,6 +1018,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
            packageTypes = excluded.packageTypes,
            paymentMethods = excluded.paymentMethods,
            taskSegments = excluded.taskSegments,
+           taskDeliveryRules = excluded.taskDeliveryRules,
            updatedAt = excluded.updatedAt`
       ).run(
         studioName.length >= 2 ? studioName : 'ART MOMENT',
@@ -964,6 +1027,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         JSON.stringify(packageTypes),
         JSON.stringify(paymentMethods),
         JSON.stringify(taskSegments),
+        JSON.stringify(taskDeliveryRules),
         new Date().toISOString()
       );
 
@@ -1353,6 +1417,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
       const startDate = sanitizeText(req.body?.startDate, 20);
       const dueDate = sanitizeText(req.body?.dueDate, 20);
       const dueTime = sanitizeText(req.body?.dueTime, 20);
+      const dueDateMode = req.body?.dueDateMode === 'auto' ? 'auto' : 'manual';
       const agreed = Math.max(0, Number(req.body?.agreedAmount) || 0);
       const adminNotes = sanitizeText(req.body?.adminNotes, 2000) || null;
       const riyadh = getRiyadhParts();
@@ -1383,10 +1448,10 @@ export function createStudioRouter(hmacSecret: string): express.Router {
             id, orderId, orderNumber, groomName, eventType, packageType,
             weddingDate, weddingTime, eventLocation, clientDeliveryDate, clientDeliveryTime,
             taskType, assigneeId, assigneeName, assigneeRole, segments, description,
-            assignedDate, startDate, dueDate, dueTime,
+            assignedDate, startDate, dueDate, dueTime, dueDateMode,
             agreedAmount, paidAmount, remainingAmount, paymentStatus, status,
             adminNotes, createdBy, createdAt, updatedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
         ).run(
           id,
           orderId,
@@ -1409,6 +1474,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
           startDate,
           dueDate,
           dueTime,
+          dueDateMode,
           agreed,
           agreed,
           paymentStatus,
@@ -1488,6 +1554,12 @@ export function createStudioRouter(hmacSecret: string): express.Router {
         const startDate = sanitizeText(req.body?.startDate ?? task.startDate, 20);
         const dueDate = sanitizeText(req.body?.dueDate ?? task.dueDate, 20);
         const dueTime = sanitizeText(req.body?.dueTime ?? task.dueTime, 20);
+        const dueDateMode =
+          req.body?.dueDateMode === 'auto' || req.body?.dueDateMode === 'manual'
+            ? req.body.dueDateMode
+            : task.dueDateMode === 'auto'
+              ? 'auto'
+              : 'manual';
         const safeAgreed = Math.max(0, Number(req.body?.agreedAmount ?? task.agreedAmount) || 0);
         const paidAmount = Number(task.paidAmount || 0);
         if (safeAgreed < paidAmount) {
@@ -1501,7 +1573,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
           `UPDATE tasks SET
             taskType = ?, assigneeId = ?, assigneeName = ?, assigneeRole = ?,
             segments = ?, description = ?, assignedDate = ?, startDate = ?,
-            dueDate = ?, dueTime = ?, agreedAmount = ?, remainingAmount = ?,
+            dueDate = ?, dueTime = ?, dueDateMode = ?, agreedAmount = ?, remainingAmount = ?,
             paymentStatus = ?, adminNotes = ?, updatedAt = ?
            WHERE id = ?`
         ).run(
@@ -1515,6 +1587,7 @@ export function createStudioRouter(hmacSecret: string): express.Router {
           startDate,
           dueDate,
           dueTime,
+          dueDateMode,
           safeAgreed,
           newRemaining,
           paymentStatus,

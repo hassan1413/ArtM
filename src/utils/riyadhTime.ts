@@ -1,3 +1,4 @@
+import { DEFAULT_TASK_DELIVERY_RULES, TaskDeliveryRule } from '../types/models';
 import { apiRequest } from './apiClient';
 
 export interface ServerRiyadhTime {
@@ -94,4 +95,78 @@ export function formatRiyadhDateAr(dateStr?: string): string {
     month: 'short',
     day: 'numeric',
   }).format(parsed);
+}
+
+export function addDaysToIsoDate(dateStr: string, daysOffset: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
+  const safeDays = Math.max(0, Math.min(365, Math.round(Number(daysOffset) || 0)));
+  if (!match) {
+    const today = getLocalRiyadhNow().date;
+    return addDaysToIsoDate(today, safeDays);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  dt.setUTCDate(dt.getUTCDate() + safeDays);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function resolveRuleForTaskType(
+  taskType: string,
+  rules?: Record<string, TaskDeliveryRule>
+): TaskDeliveryRule {
+  const custom = rules && rules[taskType];
+  const fallback = DEFAULT_TASK_DELIVERY_RULES[taskType] || {
+    daysOffset: 7,
+    defaultTime: '18:00',
+    referenceBase: 'wedding_date' as const,
+  };
+  if (!custom) return fallback;
+  const daysOffset = Math.max(0, Math.min(365, Math.round(Number(custom.daysOffset) || 0)));
+  const defaultTime = /^\d{2}:\d{2}$/.test(custom.defaultTime || '')
+    ? custom.defaultTime
+    : fallback.defaultTime;
+  const referenceBase =
+    custom.referenceBase === 'wedding_date' ||
+    custom.referenceBase === 'start_date' ||
+    custom.referenceBase === 'assigned_date'
+      ? custom.referenceBase
+      : fallback.referenceBase;
+  return { daysOffset, defaultTime, referenceBase };
+}
+
+export function calculateAutoDueDateTime(params: {
+  taskType: string;
+  rules?: Record<string, TaskDeliveryRule>;
+  weddingDate?: string;
+  startDate?: string;
+  assignedDate?: string;
+  fallbackDate?: string;
+}): {
+  dueDate: string;
+  dueTime: string;
+  rule: TaskDeliveryRule;
+  baseDateUsed: string;
+} {
+  const rule = resolveRuleForTaskType(params.taskType, params.rules);
+  const fallback = params.fallbackDate || getLocalRiyadhNow().date;
+  let baseDateUsed = fallback;
+  if (rule.referenceBase === 'wedding_date') {
+    baseDateUsed = params.weddingDate || params.startDate || params.assignedDate || fallback;
+  } else if (rule.referenceBase === 'start_date') {
+    baseDateUsed = params.startDate || params.assignedDate || params.weddingDate || fallback;
+  } else {
+    baseDateUsed = params.assignedDate || params.startDate || params.weddingDate || fallback;
+  }
+
+  return {
+    dueDate: addDaysToIsoDate(baseDateUsed, rule.daysOffset),
+    dueTime: rule.defaultTime,
+    rule,
+    baseDateUsed,
+  };
 }

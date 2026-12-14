@@ -17,14 +17,21 @@ import {
 import {
   ClientDeliveryStatus,
   DEFAULT_TASK_SEGMENTS,
+  DELIVERY_REFERENCE_LABELS,
   DeliveryRecord,
+  DueDateMode,
   ProductionTask,
   ROLE_LABELS,
   SystemSettings,
   UserAccount,
   WeddingOrder,
 } from '../types/models';
-import { formatSAR, getDeadlineState, getLocalRiyadhNow } from '../utils/riyadhTime';
+import {
+  calculateAutoDueDateTime,
+  formatSAR,
+  getDeadlineState,
+  getLocalRiyadhNow,
+} from '../utils/riyadhTime';
 import {
   adminApproveTaskDelivery,
   adminRequestTaskRevision,
@@ -82,15 +89,25 @@ export function OrderDetailModal({
   const [busy, setBusy] = useState(false);
 
   // Add Task Form
-  const [taskType, setTaskType] = useState(settings.taskTypes[0] || 'التصوير الفوتوغرافي');
+  const initialTaskType = settings.taskTypes[0] || 'التصوير الفوتوغرافي';
+  const initialAutoDeadline = calculateAutoDueDateTime({
+    taskType: initialTaskType,
+    rules: settings.taskDeliveryRules,
+    weddingDate: order.weddingDate,
+    startDate: today,
+    assignedDate: today,
+    fallbackDate: order.agreedDeliveryDate || today,
+  });
+  const [taskType, setTaskType] = useState(initialTaskType);
   const [assigneeId, setAssigneeId] = useState(assignableStaff[0]?.uid || '');
   const [selectedSegments, setSelectedSegments] = useState<string[]>([]);
   const [customSegmentInput, setCustomSegmentInput] = useState('');
   const [taskDesc, setTaskDesc] = useState('');
   const [assignedDate, setAssignedDate] = useState(today);
   const [startDate, setStartDate] = useState(today);
-  const [dueDate, setDueDate] = useState(order.agreedDeliveryDate || today);
-  const [dueTime, setDueTime] = useState('16:00');
+  const [dueDateMode, setDueDateMode] = useState<DueDateMode>('auto');
+  const [dueDate, setDueDate] = useState(initialAutoDeadline.dueDate);
+  const [dueTime, setDueTime] = useState(initialAutoDeadline.dueTime);
   const [agreedAmount, setAgreedAmount] = useState('500');
   const [taskAdminNotes, setTaskAdminNotes] = useState('');
 
@@ -103,6 +120,7 @@ export function OrderDetailModal({
   const [editTaskDesc, setEditTaskDesc] = useState('');
   const [editTaskAssignedDate, setEditTaskAssignedDate] = useState('');
   const [editTaskStartDate, setEditTaskStartDate] = useState('');
+  const [editTaskDueDateMode, setEditTaskDueDateMode] = useState<DueDateMode>('manual');
   const [editTaskDueDate, setEditTaskDueDate] = useState('');
   const [editTaskDueTime, setEditTaskDueTime] = useState('');
   const [editTaskAgreedAmount, setEditTaskAgreedAmount] = useState('0');
@@ -189,6 +207,53 @@ export function OrderDetailModal({
   }, [assignableStaff, assigneeId]);
 
   useEffect(() => {
+    if (dueDateMode !== 'auto') return;
+    const calc = calculateAutoDueDateTime({
+      taskType,
+      rules: settings.taskDeliveryRules,
+      weddingDate: order.weddingDate,
+      startDate,
+      assignedDate,
+      fallbackDate: order.agreedDeliveryDate || today,
+    });
+    setDueDate(calc.dueDate);
+    setDueTime(calc.dueTime);
+  }, [
+    dueDateMode,
+    taskType,
+    settings.taskDeliveryRules,
+    order.weddingDate,
+    order.agreedDeliveryDate,
+    startDate,
+    assignedDate,
+    today,
+  ]);
+
+  useEffect(() => {
+    if (!editTask || editTaskDueDateMode !== 'auto') return;
+    const calc = calculateAutoDueDateTime({
+      taskType: editTaskType,
+      rules: settings.taskDeliveryRules,
+      weddingDate: order.weddingDate,
+      startDate: editTaskStartDate,
+      assignedDate: editTaskAssignedDate,
+      fallbackDate: order.agreedDeliveryDate || today,
+    });
+    setEditTaskDueDate(calc.dueDate);
+    setEditTaskDueTime(calc.dueTime);
+  }, [
+    editTask,
+    editTaskDueDateMode,
+    editTaskType,
+    settings.taskDeliveryRules,
+    order.weddingDate,
+    order.agreedDeliveryDate,
+    editTaskStartDate,
+    editTaskAssignedDate,
+    today,
+  ]);
+
+  useEffect(() => {
     if (sectionTab === 'history') {
       void fetchOrderDeliveries(order.id).then(setDeliveriesHistory).catch(() => undefined);
     }
@@ -233,6 +298,7 @@ export function OrderDetailModal({
     setEditTaskDesc(t.description || '');
     setEditTaskAssignedDate(t.assignedDate);
     setEditTaskStartDate(t.startDate);
+    setEditTaskDueDateMode(t.dueDateMode === 'auto' ? 'auto' : 'manual');
     setEditTaskDueDate(t.dueDate);
     setEditTaskDueTime(t.dueTime);
     setEditTaskAgreedAmount(String(t.agreedAmount));
@@ -260,6 +326,7 @@ export function OrderDetailModal({
           startDate,
           dueDate,
           dueTime,
+          dueDateMode,
           agreedAmount: Number(agreedAmount) || 0,
           adminNotes: taskAdminNotes,
         },
@@ -294,6 +361,7 @@ export function OrderDetailModal({
         startDate: editTaskStartDate,
         dueDate: editTaskDueDate,
         dueTime: editTaskDueTime,
+        dueDateMode: editTaskDueDateMode,
         agreedAmount: Number(editTaskAgreedAmount) || 0,
         adminNotes: editTaskAdminNotes,
       });
@@ -448,6 +516,24 @@ export function OrderDetailModal({
   const allSegmentOptionsForEdit = Array.from(
     new Set([...availableSegments, ...editTaskSegments])
   );
+  const addAutoRuleInfo = calculateAutoDueDateTime({
+    taskType,
+    rules: settings.taskDeliveryRules,
+    weddingDate: order.weddingDate,
+    startDate,
+    assignedDate,
+    fallbackDate: order.agreedDeliveryDate || today,
+  });
+  const editAutoRuleInfo = editTask
+    ? calculateAutoDueDateTime({
+        taskType: editTaskType,
+        rules: settings.taskDeliveryRules,
+        weddingDate: order.weddingDate,
+        startDate: editTaskStartDate,
+        assignedDate: editTaskAssignedDate,
+        fallbackDate: order.agreedDeliveryDate || today,
+      })
+    : null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-6 invoice-modal-backdrop">
@@ -613,7 +699,8 @@ export function OrderDetailModal({
                               </div>
                             )}
                             <div className="text-xs text-slate-500 font-mono-tabular">
-                              الموعد النهائي: {t.dueDate} {t.dueTime} · المستحق:{' '}
+                              الموعد النهائي ({t.dueDateMode === 'auto' ? 'تلقائي' : 'يدوي'}): {t.dueDate}{' '}
+                              {t.dueTime} · المستحق:{' '}
                               <span className="font-semibold text-[#0B132B]">
                                 {formatSAR(t.agreedAmount)}
                               </span>{' '}
@@ -789,32 +876,89 @@ export function OrderDetailModal({
                           className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg bg-white font-mono-tabular"
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+                    </div>
+
+                    {/* Delivery Timing Mode: Auto vs Manual */}
+                    <div className="p-3.5 rounded-lg border border-[#E4E7EC] bg-white space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-bold text-[#0B132B]">
+                          تحديد وقت تسليم المواد ({taskType})
+                        </label>
+                        <div className="inline-flex rounded-lg border border-[#E4E7EC] bg-[#F6F7F9] p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setDueDateMode('auto')}
+                            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                              dueDateMode === 'auto'
+                                ? 'bg-[#0B132B] text-[#DFC388]'
+                                : 'text-slate-600 hover:text-[#0B132B]'
+                            }`}
+                          >
+                            تلقائي (حسب نوع التغطية)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDueDateMode('manual')}
+                            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                              dueDateMode === 'manual'
+                                ? 'bg-[#0B132B] text-[#DFC388]'
+                                : 'text-slate-600 hover:text-[#0B132B]'
+                            }`}
+                          >
+                            يدوي
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            تاريخ التسليم
+                            تاريخ تسليم المواد *
                           </label>
                           <input
                             type="date"
                             required
+                            readOnly={dueDateMode === 'auto'}
                             value={dueDate}
                             onChange={(e) => setDueDate(e.target.value)}
-                            className="w-full px-2 py-2 text-xs border border-[#E4E7EC] rounded-lg bg-white font-mono-tabular"
+                            className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
+                              dueDateMode === 'auto' ? 'bg-[#F6F7F9] text-[#0B132B] cursor-not-allowed' : 'bg-white'
+                            }`}
                           />
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            الوقت
+                            وقت تسليم المواد *
                           </label>
                           <input
                             type="time"
                             required
+                            readOnly={dueDateMode === 'auto'}
                             value={dueTime}
                             onChange={(e) => setDueTime(e.target.value)}
-                            className="w-full px-2 py-2 text-xs border border-[#E4E7EC] rounded-lg bg-white font-mono-tabular"
+                            className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
+                              dueDateMode === 'auto' ? 'bg-[#F6F7F9] text-[#0B132B] cursor-not-allowed' : 'bg-white'
+                            }`}
                           />
                         </div>
                       </div>
+
+                      <p className="text-[11px] text-slate-500">
+                        {dueDateMode === 'auto' ? (
+                          <>
+                            يُحتسب تلقائياً بعد{' '}
+                            <strong className="text-[#0B132B]">{addAutoRuleInfo.rule.daysOffset} يوم</strong>{' '}
+                            من{' '}
+                            <strong className="text-[#0B132B]">
+                              {DELIVERY_REFERENCE_LABELS[addAutoRuleInfo.rule.referenceBase]}
+                            </strong>{' '}
+                            (<span className="font-mono-tabular">{addAutoRuleInfo.baseDateUsed}</span>) — يمكن
+                            تعديل هذه القاعدة من إعدادات المدير.
+                          </>
+                        ) : (
+                          'الوضع اليدوي مفعّل: يمكنك تحديد أي تاريخ ووقت مخصص لتسليم المواد لهذه المهمة.'
+                        )}
+                      </p>
                     </div>
 
                     {/* Multi-select Segments */}
@@ -1316,15 +1460,50 @@ export function OrderDetailModal({
                   className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+            </div>
+
+            <div className="p-3.5 rounded-lg border border-[#E4E7EC] bg-[#F6F7F9]/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#0B132B]">
+                  وقت تسليم المواد ({editTaskType})
+                </label>
+                <div className="inline-flex rounded-lg border border-[#E4E7EC] bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditTaskDueDateMode('auto')}
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                      editTaskDueDateMode === 'auto'
+                        ? 'bg-[#0B132B] text-[#DFC388]'
+                        : 'text-slate-600 hover:text-[#0B132B]'
+                    }`}
+                  >
+                    تلقائي (حسب نوع التغطية)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditTaskDueDateMode('manual')}
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                      editTaskDueDateMode === 'manual'
+                        ? 'bg-[#0B132B] text-[#DFC388]'
+                        : 'text-slate-600 hover:text-[#0B132B]'
+                    }`}
+                  >
+                    يدوي
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ التسليم</label>
                   <input
                     type="date"
                     required
+                    readOnly={editTaskDueDateMode === 'auto'}
                     value={editTaskDueDate}
                     onChange={(e) => setEditTaskDueDate(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
+                      editTaskDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
+                    }`}
                   />
                 </div>
                 <div>
@@ -1332,12 +1511,22 @@ export function OrderDetailModal({
                   <input
                     type="time"
                     required
+                    readOnly={editTaskDueDateMode === 'auto'}
                     value={editTaskDueTime}
                     onChange={(e) => setEditTaskDueTime(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
+                      editTaskDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
+                    }`}
                   />
                 </div>
               </div>
+              {editTaskDueDateMode === 'auto' && editAutoRuleInfo && (
+                <p className="text-[11px] text-slate-500">
+                  تلقائي: +{editAutoRuleInfo.rule.daysOffset} يوم من{' '}
+                  {DELIVERY_REFERENCE_LABELS[editAutoRuleInfo.rule.referenceBase]} (
+                  <span className="font-mono-tabular">{editAutoRuleInfo.baseDateUsed}</span>).
+                </p>
+              )}
             </div>
 
             <div className="p-3.5 rounded-lg border border-[#E4E7EC] bg-[#F6F7F9]/60 space-y-2.5">

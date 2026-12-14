@@ -79,6 +79,19 @@ const DEFAULT_PACKAGE_TYPES = [
 const DEFAULT_PAYMENT_METHODS = ['تحويل بنكي', 'STC Pay', 'نقدي', 'شيك'];
 const DEFAULT_TASK_SEGMENTS = ['حلاق', 'العصر', 'التبركات', 'تركيب اللمبات'];
 
+interface WorkerTaskDeliveryRule {
+  daysOffset: number;
+  defaultTime: string;
+  referenceBase: 'wedding_date' | 'start_date' | 'assigned_date';
+}
+
+const DEFAULT_TASK_DELIVERY_RULES: Record<string, WorkerTaskDeliveryRule> = {
+  'التصوير الفوتوغرافي': { daysOffset: 7, defaultTime: '18:00', referenceBase: 'wedding_date' },
+  'تصميم الدعوة': { daysOffset: 3, defaultTime: '18:00', referenceBase: 'assigned_date' },
+  'تصوير الفيديو': { daysOffset: 14, defaultTime: '18:00', referenceBase: 'wedding_date' },
+  'مونتاج الفيديو': { daysOffset: 10, defaultTime: '18:00', referenceBase: 'start_date' },
+};
+
 const ROLE_AR: Record<'admin' | 'employee' | 'freelancer', string> = {
   admin: 'إداري / مدير',
   employee: 'موظف',
@@ -338,7 +351,49 @@ function normalizeTaskRow<T extends Record<string, unknown>>(row: T): T {
   return {
     ...row,
     segments: parseSegmentsValue(row.segments),
+    dueDateMode: row.dueDateMode === 'auto' ? 'auto' : 'manual',
   };
+}
+
+function sanitizeTaskDeliveryRules(
+  rawRules: unknown,
+  taskTypes: string[]
+): Record<string, WorkerTaskDeliveryRule> {
+  const source =
+    rawRules && typeof rawRules === 'object' && !Array.isArray(rawRules)
+      ? (rawRules as Record<string, unknown>)
+      : {};
+  const result: Record<string, WorkerTaskDeliveryRule> = {};
+  const allKeys = new Set<string>([...taskTypes, ...Object.keys(source)]);
+
+  for (const key of allKeys) {
+    const cleanKey = sanitizeText(key, 100);
+    if (!cleanKey) continue;
+    const entry = source[key];
+    const fallback = DEFAULT_TASK_DELIVERY_RULES[cleanKey] || {
+      daysOffset: 7,
+      defaultTime: '18:00',
+      referenceBase: 'wedding_date' as const,
+    };
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const obj = entry as Record<string, unknown>;
+      const rawDays = Number(obj.daysOffset);
+      const daysOffset = Number.isFinite(rawDays)
+        ? Math.max(0, Math.min(365, Math.round(rawDays)))
+        : fallback.daysOffset;
+      const rawTime = typeof obj.defaultTime === 'string' ? obj.defaultTime.trim() : '';
+      const defaultTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : fallback.defaultTime;
+      const ref = obj.referenceBase;
+      const referenceBase =
+        ref === 'wedding_date' || ref === 'start_date' || ref === 'assigned_date'
+          ? ref
+          : fallback.referenceBase;
+      result[cleanKey] = { daysOffset, defaultTime, referenceBase };
+    } else {
+      result[cleanKey] = fallback;
+    }
+  }
+  return result;
 }
 
 async function ensureD1Column(db: D1Database, table: string, column: string, definition: string): Promise<void> {
@@ -437,6 +492,7 @@ async function ensureSchema(db: D1Database): Promise<void> {
       startDate TEXT NOT NULL,
       dueDate TEXT NOT NULL,
       dueTime TEXT NOT NULL,
+      dueDateMode TEXT,
       agreedAmount REAL NOT NULL,
       paidAmount REAL NOT NULL,
       remainingAmount REAL NOT NULL,
@@ -521,6 +577,7 @@ async function ensureSchema(db: D1Database): Promise<void> {
       packageTypes TEXT NOT NULL,
       paymentMethods TEXT NOT NULL,
       taskSegments TEXT,
+      taskDeliveryRules TEXT,
       updatedAt TEXT NOT NULL
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS purchases (
@@ -546,7 +603,9 @@ async function ensureSchema(db: D1Database): Promise<void> {
   await ensureD1Column(db, 'weddingOrders', 'coordinatorName', 'TEXT');
   await ensureD1Column(db, 'weddingOrders', 'coordinatorPhone', 'TEXT');
   await ensureD1Column(db, 'tasks', 'segments', 'TEXT');
+  await ensureD1Column(db, 'tasks', 'dueDateMode', 'TEXT');
   await ensureD1Column(db, 'settings', 'taskSegments', 'TEXT');
+  await ensureD1Column(db, 'settings', 'taskDeliveryRules', 'TEXT');
 
   await db
     .prepare(
@@ -557,14 +616,14 @@ async function ensureSchema(db: D1Database): Promise<void> {
     .run();
 
   const existingSettings = await db
-    .prepare('SELECT id, taskSegments FROM settings WHERE id = ?')
+    .prepare('SELECT id, taskSegments, taskDeliveryRules FROM settings WHERE id = ?')
     .bind('global')
-    .first<{ id: string; taskSegments?: string | null }>();
+    .first<{ id: string; taskSegments?: string | null; taskDeliveryRules?: string | null }>();
   if (!existingSettings) {
     await db
       .prepare(
-        `INSERT OR IGNORE INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, taskDeliveryRules, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         'global',
@@ -574,14 +633,23 @@ async function ensureSchema(db: D1Database): Promise<void> {
         JSON.stringify(DEFAULT_PACKAGE_TYPES),
         JSON.stringify(DEFAULT_PAYMENT_METHODS),
         JSON.stringify(DEFAULT_TASK_SEGMENTS),
+        JSON.stringify(DEFAULT_TASK_DELIVERY_RULES),
         new Date().toISOString()
       )
       .run();
-  } else if (!existingSettings.taskSegments) {
-    await db
-      .prepare('UPDATE settings SET taskSegments = ? WHERE id = ?')
-      .bind(JSON.stringify(DEFAULT_TASK_SEGMENTS), 'global')
-      .run();
+  } else {
+    if (!existingSettings.taskSegments) {
+      await db
+        .prepare('UPDATE settings SET taskSegments = ? WHERE id = ?')
+        .bind(JSON.stringify(DEFAULT_TASK_SEGMENTS), 'global')
+        .run();
+    }
+    if (!existingSettings.taskDeliveryRules) {
+      await db
+        .prepare('UPDATE settings SET taskDeliveryRules = ? WHERE id = ?')
+        .bind(JSON.stringify(DEFAULT_TASK_DELIVERY_RULES), 'global')
+        .run();
+    }
   }
   schemaInitialized = true;
 }
@@ -627,6 +695,7 @@ async function getSettingsRow(db: D1Database) {
       packageTypes: string;
       paymentMethods: string;
       taskSegments?: string | null;
+      taskDeliveryRules?: string | null;
       updatedAt: string;
     }>();
   if (!row) {
@@ -637,15 +706,26 @@ async function getSettingsRow(db: D1Database) {
       packageTypes: DEFAULT_PACKAGE_TYPES,
       paymentMethods: DEFAULT_PAYMENT_METHODS,
       taskSegments: DEFAULT_TASK_SEGMENTS,
+      taskDeliveryRules: DEFAULT_TASK_DELIVERY_RULES,
     };
+  }
+  const taskTypes = JSON.parse(row.taskTypes) as string[];
+  let rawRules: unknown = DEFAULT_TASK_DELIVERY_RULES;
+  if (row.taskDeliveryRules) {
+    try {
+      rawRules = JSON.parse(row.taskDeliveryRules);
+    } catch {
+      rawRules = DEFAULT_TASK_DELIVERY_RULES;
+    }
   }
   return {
     studioName: row.studioName,
     specialties: JSON.parse(row.specialties) as string[],
-    taskTypes: JSON.parse(row.taskTypes) as string[],
+    taskTypes,
     packageTypes: JSON.parse(row.packageTypes) as string[],
     paymentMethods: JSON.parse(row.paymentMethods) as string[],
     taskSegments: row.taskSegments ? (JSON.parse(row.taskSegments) as string[]) : DEFAULT_TASK_SEGMENTS,
+    taskDeliveryRules: sanitizeTaskDeliveryRules(rawRules, taskTypes),
     updatedAt: row.updatedAt,
   };
 }
@@ -1302,11 +1382,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const packageTypes = cleanList(body.packageTypes, 120, 30, DEFAULT_PACKAGE_TYPES);
       const paymentMethods = cleanList(body.paymentMethods, 60, 20, DEFAULT_PAYMENT_METHODS);
       const taskSegments = cleanList(body.taskSegments, 80, 30, DEFAULT_TASK_SEGMENTS);
+      const taskDeliveryRules = sanitizeTaskDeliveryRules(body.taskDeliveryRules, taskTypes);
 
       await db
         .prepare(
-          `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, updatedAt)
-           VALUES ('global', ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO settings (id, studioName, specialties, taskTypes, packageTypes, paymentMethods, taskSegments, taskDeliveryRules, updatedAt)
+           VALUES ('global', ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              studioName = excluded.studioName,
              specialties = excluded.specialties,
@@ -1314,6 +1395,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
              packageTypes = excluded.packageTypes,
              paymentMethods = excluded.paymentMethods,
              taskSegments = excluded.taskSegments,
+             taskDeliveryRules = excluded.taskDeliveryRules,
              updatedAt = excluded.updatedAt`
         )
         .bind(
@@ -1323,6 +1405,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           JSON.stringify(packageTypes),
           JSON.stringify(paymentMethods),
           JSON.stringify(taskSegments),
+          JSON.stringify(taskDeliveryRules),
           new Date().toISOString()
         )
         .run();
@@ -1677,6 +1760,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const startDate = sanitizeText(body.startDate, 20);
       const dueDate = sanitizeText(body.dueDate, 20);
       const dueTime = sanitizeText(body.dueTime, 20);
+      const dueDateMode = body.dueDateMode === 'auto' ? 'auto' : 'manual';
       const agreed = Math.max(0, Number(body.agreedAmount) || 0);
       const adminNotes = sanitizeText(body.adminNotes, 2000) || null;
       if (taskType.length < 2) throw new HttpError(400, 'يرجى تحديد نوع المهمة.');
@@ -1705,10 +1789,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
               id, orderId, orderNumber, groomName, eventType, packageType,
               weddingDate, weddingTime, eventLocation, clientDeliveryDate, clientDeliveryTime,
               taskType, assigneeId, assigneeName, assigneeRole, segments, description,
-              assignedDate, startDate, dueDate, dueTime,
+              assignedDate, startDate, dueDate, dueTime, dueDateMode,
               agreedAmount, paidAmount, remainingAmount, paymentStatus, status,
               adminNotes, createdBy, createdAt, updatedAt
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'new', ?, ?, ?, ?)`
           )
           .bind(
             id,
@@ -1732,6 +1816,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
             startDate,
             dueDate,
             dueTime,
+            dueDateMode,
             agreed,
             agreed,
             paymentStatus,
@@ -1790,6 +1875,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const startDate = sanitizeText(body.startDate ?? task.startDate, 20);
       const dueDate = sanitizeText(body.dueDate ?? task.dueDate, 20);
       const dueTime = sanitizeText(body.dueTime ?? task.dueTime, 20);
+      const dueDateMode =
+        body.dueDateMode === 'auto' || body.dueDateMode === 'manual'
+          ? body.dueDateMode
+          : task.dueDateMode === 'auto'
+            ? 'auto'
+            : 'manual';
       const safeAgreed = Math.max(0, Number(body.agreedAmount ?? task.agreedAmount) || 0);
       const paidAmount = Number(task.paidAmount || 0);
       if (safeAgreed < paidAmount) {
@@ -1806,7 +1897,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
             `UPDATE tasks SET
               taskType = ?, assigneeId = ?, assigneeName = ?, assigneeRole = ?,
               segments = ?, description = ?, assignedDate = ?, startDate = ?,
-              dueDate = ?, dueTime = ?, agreedAmount = ?, remainingAmount = ?,
+              dueDate = ?, dueTime = ?, dueDateMode = ?, agreedAmount = ?, remainingAmount = ?,
               paymentStatus = ?, adminNotes = ?, updatedAt = ?
              WHERE id = ?`
           )
@@ -1821,6 +1912,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
             startDate,
             dueDate,
             dueTime,
+            dueDateMode,
             safeAgreed,
             newRemaining,
             paymentStatus,
