@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { History, Search } from 'lucide-react';
 import { ActivityLog, ROLE_LABELS } from '../types/models';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 const ACTION_LABELS: Record<string, string> = {
   order_created: 'إنشاء طلب',
@@ -22,6 +23,7 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 export function ActivityLogView({ logs }: { logs: ActivityLog[] }) {
+  const { formatDateTime } = useCalendarPreference();
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
 
@@ -90,7 +92,7 @@ export function ActivityLogView({ logs }: { logs: ActivityLog[] }) {
                 {filtered.map((log) => (
                   <tr key={log.id} className="hover:bg-[#F6F7F9]/50">
                     <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
-                      {log.riyadhTimestamp}
+                      {formatDateTime(log.riyadhTimestamp)}
                     </td>
                     <td className="py-3 px-4 text-xs">
                       <div className="font-bold text-[#0B132B]">{log.actorName}</div>

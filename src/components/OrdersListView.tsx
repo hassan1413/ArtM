@@ -10,6 +10,7 @@ import {
 import { deleteWeddingOrder } from '../services/artMomentService';
 import { formatSAR, getDeadlineState } from '../utils/riyadhTime';
 import { OrderStatusLabel } from './StatusText';
+import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 export type OrderModalInitialTab = 'team' | 'invoice' | 'delivery' | 'edit' | 'history';
 
@@ -30,6 +31,7 @@ export function OrdersListView({
   onOpenOrder,
   onCreateNew,
 }: OrdersListViewProps) {
+  const { formatDate } = useCalendarPreference();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [staffFilter, setStaffFilter] = useState('all');
@@ -187,13 +189,16 @@ export function OrdersListView({
             ))}
           </select>
 
-          <input
-            type="date"
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
-            title="تصفية بالتاريخ"
-          />
+          <div>
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+              title="تصفية بالتاريخ"
+            />
+            <DateConversionHint date={dateFilter} />
+          </div>
 
           {(searchQuery || statusFilter !== 'all' || staffFilter !== 'all' || taskTypeFilter !== 'all' || dateFilter) && (
             <button
@@ -282,7 +287,7 @@ export function OrdersListView({
                         )}
                       </td>
                       <td className="py-3 px-3 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
-                        {order.weddingDate}
+                        {formatDate(order.weddingDate)}
                       </td>
                       <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
                         {order.packageType}

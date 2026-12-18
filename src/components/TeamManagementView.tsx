@@ -29,6 +29,7 @@ import {
   updateSystemSettings,
 } from '../services/artMomentService';
 import { useAuth } from '../context/AuthContext';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface TeamManagementViewProps {
   staff: UserAccount[];
@@ -44,6 +45,7 @@ export function TeamManagementView({
   actor,
 }: TeamManagementViewProps) {
   const { refreshProfile } = useAuth();
+  const { formatDate } = useCalendarPreference();
 
   // Add modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -363,7 +365,11 @@ export function TeamManagementView({
                           <span className="mr-1.5 text-[11px] font-medium text-[#9B7732]">(أنت)</span>
                         )}
                       </div>
-                      <div className="text-xs text-slate-500 font-mono-tabular" dir="ltr">
+                      <div
+                        className="text-xs text-slate-500 font-mono-tabular"
+                        dir="ltr"
+                        data-keep-latin-digits="true"
+                      >
                         @{member.username}
                       </div>
                     </td>
@@ -371,7 +377,7 @@ export function TeamManagementView({
                       <div className="font-mono-tabular text-slate-700" dir="ltr">
                         {member.phone}
                       </div>
-                      <div className="text-slate-500" dir="ltr">
+                      <div className="text-slate-500" dir="ltr" data-keep-latin-digits="true">
                         {isInternalAuthEmail(member.email) ? 'دخول باسم المستخدم' : member.email}
                       </div>
                     </td>
@@ -379,8 +385,8 @@ export function TeamManagementView({
                       <div className="font-semibold text-[#0B132B]">{ROLE_LABELS[member.role]}</div>
                       <div className="text-slate-500">{member.specialty}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600">
-                      {member.joinedDate}
+                    <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
+                      {formatDate(member.joinedDate)}
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -872,7 +878,10 @@ export function TeamManagementView({
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                   هل أنت متأكد من حذف حساب{' '}
                   <strong className="text-[#0B132B]">{deletingMember.fullName}</strong> (
-                  <span dir="ltr">@{deletingMember.username}</span>) نهائياً؟
+                  <span dir="ltr" data-keep-latin-digits="true">
+                    @{deletingMember.username}
+                  </span>
+                  ) نهائياً؟
                 </p>
                 <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
                   ملاحظة: في حال كان الحساب مرتبطاً بمهام أو حركات مالية سابقة، سيمنع النظام الحذف

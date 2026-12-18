@@ -9,6 +9,7 @@ import {
 import { formatSAR } from '../utils/riyadhTime';
 import { recordTaskPayment, reverseTaskPayment } from '../services/artMomentService';
 import { PaymentStatusLabel, TaskStatusLabel } from './StatusText';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface PayrollViewProps {
   mode: 'payroll' | 'payments_log';
@@ -25,6 +26,7 @@ export function PayrollView({
   settings,
   actor,
 }: PayrollViewProps) {
+  const { formatDate } = useCalendarPreference();
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [payModalTask, setPayModalTask] = useState<ProductionTask | null>(null);
   const [payAmount, setPayAmount] = useState('');
@@ -288,8 +290,8 @@ export function PayrollView({
                         >
                           {formatSAR(p.amount)}
                         </td>
-                        <td className="py-3 px-4 font-mono-tabular text-xs">
-                          {p.paymentDate} · {p.paymentTime}
+                        <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
+                          {formatDate(p.paymentDate)} · {p.paymentTime}
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-600">
                           <div>{p.paymentMethod}</div>

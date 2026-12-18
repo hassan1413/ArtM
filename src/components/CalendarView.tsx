@@ -1,7 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronRight, ChevronLeft } from 'lucide-react';
 import { ProductionTask, WeddingOrder } from '../types/models';
-import { getDeadlineState, getLocalRiyadhNow } from '../utils/riyadhTime';
+import {
+  getCalendarDayParts,
+  getDeadlineState,
+  getLocalRiyadhNow,
+  toArabicDigits,
+} from '../utils/riyadhTime';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { CalendarModeToggle } from './CalendarModeToggle';
 
 interface CalendarViewProps {
   orders: WeddingOrder[];
@@ -20,6 +27,7 @@ interface CalendarEvent {
 }
 
 export function CalendarView({ orders, tasks, onOpenOrder }: CalendarViewProps) {
+  const { calendarMode, formatMonthTitle } = useCalendarPreference();
   const todayStr = getLocalRiyadhNow().date;
   const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
   const [anchorDate, setAnchorDate] = useState(() => new Date(`${todayStr}T12:00:00+03:00`));
@@ -84,7 +92,7 @@ export function CalendarView({ orders, tasks, onOpenOrder }: CalendarViewProps) 
         orderId: task.orderId,
         date: task.dueDate,
         title: `${task.taskType} (${task.assigneeName})`,
-        subtitle: `${task.orderNumber} · ${task.dueTime}`,
+        subtitle: `${task.orderNumber} · ${toArabicDigits(task.dueTime)}`,
         kind: 'task_due',
         colorClass,
       });
@@ -124,10 +132,7 @@ export function CalendarView({ orders, tasks, onOpenOrder }: CalendarViewProps) 
     setAnchorDate(next);
   };
 
-  const monthTitle = new Intl.DateTimeFormat('ar-SA', {
-    year: 'numeric',
-    month: 'long',
-  }).format(anchorDate);
+  const monthTitle = formatMonthTitle(anchorDate);
 
   const dayNames = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -163,25 +168,28 @@ export function CalendarView({ orders, tasks, onOpenOrder }: CalendarViewProps) 
           <span className="text-slate-500 font-semibold">رمادي: جديد</span>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#F6F7F9] rounded-lg">
-          <button
-            type="button"
-            onClick={() => setViewMode('month')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
-              viewMode === 'month' ? 'bg-white text-[#0B132B] shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            شهري
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('week')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
-              viewMode === 'week' ? 'bg-white text-[#0B132B] shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            أسبوعي
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <CalendarModeToggle compact />
+          <div className="flex items-center gap-1 p-1 bg-[#F6F7F9] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setViewMode('month')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                viewMode === 'month' ? 'bg-white text-[#0B132B] shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              شهري
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                viewMode === 'week' ? 'bg-white text-[#0B132B] shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              أسبوعي
+            </button>
+          </div>
         </div>
       </div>
 
@@ -202,6 +210,8 @@ export function CalendarView({ orders, tasks, onOpenOrder }: CalendarViewProps) 
             const dateStr = `${yyyy}-${mm}-${dd}`;
             const isToday = dateStr === todayStr;
             const dayEvents = eventsByDate.get(dateStr) || [];
+            const dayParts = getCalendarDayParts(d, calendarMode);
+            const showMonthName = dayParts.isFirstOfMonth || viewMode === 'week';
 
             return (
               <div
@@ -217,7 +227,9 @@ export function CalendarView({ orders, tasks, onOpenOrder }: CalendarViewProps) 
                     isToday ? 'text-[#9B7732]' : 'text-slate-600'
                   }`}
                 >
-                  {d.getDate()} {isToday ? '· اليوم' : ''}
+                  {dayParts.dayText}
+                  {showMonthName ? ` ${dayParts.monthLabel}` : ''}
+                  {isToday ? ' · اليوم' : ''}
                 </div>
                 <div className="space-y-1">
                   {dayEvents.map((ev) => (

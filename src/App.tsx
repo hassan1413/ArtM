@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { PlusCircle } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { CalendarPreferenceProvider } from './context/CalendarPreferenceContext';
+import { ArabicDigitsSync } from './components/ArabicDigitsSync';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useStudioData } from './hooks/useStudioData';
 import { LoginView } from './components/LoginView';
@@ -248,9 +250,12 @@ function MainShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <MainShell />
-      </AuthProvider>
+      <CalendarPreferenceProvider>
+        <ArabicDigitsSync />
+        <AuthProvider>
+          <MainShell />
+        </AuthProvider>
+      </CalendarPreferenceProvider>
     </ErrorBoundary>
   );
 }

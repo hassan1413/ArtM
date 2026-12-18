@@ -19,8 +19,9 @@ import {
   WeddingOrder,
 } from '../types/models';
 import { createPurchase, deletePurchase, updatePurchase } from '../services/artMomentService';
-import { formatSAR, getLocalRiyadhNow } from '../utils/riyadhTime';
+import { formatSAR, getLocalRiyadhNow, toArabicDigits } from '../utils/riyadhTime';
 import { exportReportToExcel, triggerReportPdfPrint } from '../utils/exportReports';
+import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface PurchasesViewProps {
   purchases: PurchaseRecord[];
@@ -35,6 +36,7 @@ export function PurchasesView({
   settings,
   onOpenOrder,
 }: PurchasesViewProps) {
+  const { formatDate, formatMonth } = useCalendarPreference();
   const today = getLocalRiyadhNow().date;
 
   const [categoryTab, setCategoryTab] = useState<'all' | PurchaseCategory>('all');
@@ -199,7 +201,7 @@ export function PurchasesView({
         title: 'تقرير المشتريات (الخدمات والمشتريات العامة) - ART MOMENT',
         subtitle: `التصنيف: ${
           categoryTab === 'all' ? 'الكل' : PURCHASE_CATEGORY_LABELS[categoryTab]
-        }${monthFilter ? ` · الشهر: ${monthFilter}` : ''}`,
+        }${monthFilter ? ` · الشهر: ${formatMonth(monthFilter)}` : ''}`,
         columns: [
           'رقم السند',
           'التصنيف',
@@ -213,14 +215,14 @@ export function PurchasesView({
           'ملاحظات',
         ],
         rows: filteredPurchases.map((p) => [
-          p.purchaseNumber,
+          toArabicDigits(p.purchaseNumber),
           PURCHASE_CATEGORY_LABELS[p.category],
           p.title,
           p.vendorName || '—',
-          p.orderNumber || '—',
-          p.purchaseDate,
+          p.orderNumber ? toArabicDigits(p.orderNumber) : '—',
+          formatDate(p.purchaseDate),
           p.paymentMethod,
-          p.invoiceReference || '—',
+          p.invoiceReference ? toArabicDigits(p.invoiceReference) : '—',
           p.amount,
           p.notes || '—',
         ]),
@@ -461,7 +463,7 @@ export function PurchasesView({
                       )}
                     </td>
                     <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
-                      {p.purchaseDate}
+                      {formatDate(p.purchaseDate)}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
                       {p.paymentMethod}
@@ -621,6 +623,7 @@ export function PurchasesView({
                   onChange={(e) => setPurchaseDate(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
                 />
+                <DateConversionHint date={purchaseDate} />
               </div>
 
               <div>

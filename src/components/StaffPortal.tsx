@@ -19,7 +19,7 @@ import {
   ROLE_LABELS,
   UserAccount,
 } from '../types/models';
-import { formatRiyadhDateAr, formatSAR, getDeadlineState } from '../utils/riyadhTime';
+import { formatNumberAr, formatSAR, getDeadlineState, toArabicDigits } from '../utils/riyadhTime';
 import {
   staffAddTaskNote,
   staffReceiveTask,
@@ -30,6 +30,7 @@ import { PaymentStatusLabel, TaskStatusLabel } from './StatusText';
 import { StaffTab } from './SidebarLayout';
 import { useAuth } from '../context/AuthContext';
 import { isInternalAuthEmail } from '../utils/cryptoHelpers';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface StaffPortalProps {
   activeTab: StaffTab;
@@ -49,6 +50,7 @@ export function StaffPortal({
   onSelectTab,
 }: StaffPortalProps) {
   const { updateMyProfile, changeMyPassword } = useAuth();
+  const { formatDate, formatDateTime } = useCalendarPreference();
   const [selectedTask, setSelectedTask] = useState<ProductionTask | null>(null);
   const [deliveryModalTask, setDeliveryModalTask] = useState<ProductionTask | null>(null);
   const [deliveryNote, setDeliveryNote] = useState('');
@@ -122,7 +124,7 @@ export function StaffPortal({
       const serverStamp = await staffSubmitTaskDelivery(deliveryModalTask, deliveryNote, profile);
       setFeedback({
         type: 'ok',
-        text: `تم تسجيل تسليم المواد بتوقيت السعودية المعتمد (${serverStamp.date} · ${serverStamp.time}) وأصبحت المهمة بانتظار مراجعة المدير.`,
+        text: `تم تسجيل تسليم المواد بتوقيت السعودية المعتمد (${formatDate(serverStamp.date)} · ${toArabicDigits(serverStamp.time)}) وأصبحت المهمة بانتظار مراجعة المدير.`,
       });
       setDeliveryModalTask(null);
       setDeliveryNote('');
@@ -245,12 +247,12 @@ export function StaffPortal({
         <div className="space-y-6">
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
             {[
-              { label: 'إجمالي المهام المسندة', value: String(totalAssigned) },
-              { label: 'المهام الجديدة', value: String(newTasks) },
-              { label: 'قيد التنفيذ / التعديل', value: String(inProgressTasks) },
-              { label: 'بانتظار اعتماد المدير', value: String(awaitingReviewTasks) },
-              { label: 'المهام المكتملة المعتمدة', value: String(completedTasks) },
-              { label: 'المهام المتأخرة', value: String(overdueTasks), tone: 'red' },
+              { label: 'إجمالي المهام المسندة', value: formatNumberAr(totalAssigned) },
+              { label: 'المهام الجديدة', value: formatNumberAr(newTasks) },
+              { label: 'قيد التنفيذ / التعديل', value: formatNumberAr(inProgressTasks) },
+              { label: 'بانتظار اعتماد المدير', value: formatNumberAr(awaitingReviewTasks) },
+              { label: 'المهام المكتملة المعتمدة', value: formatNumberAr(completedTasks) },
+              { label: 'المهام المتأخرة', value: formatNumberAr(overdueTasks), tone: 'red' },
               { label: 'إجمالي المستحقات', value: formatSAR(totalAgreed) },
               { label: 'إجمالي المصروف', value: formatSAR(totalPaid), tone: 'green' },
               { label: 'الرصيد المتبقي', value: formatSAR(totalRemaining), tone: 'gold' },
@@ -316,7 +318,7 @@ export function StaffPortal({
                         </div>
                         {latestPay && (
                           <div className="text-[11px] text-slate-500 font-mono-tabular">
-                            {latestPay.paymentMethod} · {latestPay.paymentDate} ·{' '}
+                            {latestPay.paymentMethod} · {formatDate(latestPay.paymentDate)} ·{' '}
                             {latestPay.receiptNumber}
                           </div>
                         )}
@@ -380,7 +382,7 @@ export function StaffPortal({
                           <div className="text-xs text-slate-500 mt-1">
                             العريس: {task.groomName} · الباقة: {task.packageType} · التسليم المطلوب:{' '}
                             <span className="font-mono-tabular">
-                              {task.dueDate} {task.dueTime}
+                              {formatDate(task.dueDate)} {task.dueTime}
                             </span>
                           </div>
                           {task.segments && task.segments.length > 0 && (
@@ -487,8 +489,8 @@ export function StaffPortal({
                             <div>{task.groomName}</div>
                             <div className="text-slate-400">{task.packageType}</div>
                           </td>
-                          <td className="py-3 px-4 font-mono-tabular text-xs text-slate-700">
-                            {task.dueDate} · {task.dueTime}
+                          <td className="py-3 px-4 font-mono-tabular text-xs text-slate-700 whitespace-nowrap">
+                            {formatDate(task.dueDate)} · {task.dueTime}
                           </td>
                           <td className="py-3 px-4 font-mono-tabular font-semibold text-[#0B132B]">
                             <div>{formatSAR(task.agreedAmount)}</div>
@@ -560,11 +562,14 @@ export function StaffPortal({
                       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
                         <span className="inline-flex items-center gap-1">
                           <CalendarDays className="w-3.5 h-3.5" />
-                          الزواج: {formatRiyadhDateAr(task.weddingDate)}
+                          الزواج: {formatDate(task.weddingDate)}
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5" />
-                          موعد تسليمك: <span className="font-mono-tabular">{task.dueDate} {task.dueTime}</span>
+                          موعد تسليمك:{' '}
+                          <span className="font-mono-tabular">
+                            {formatDate(task.dueDate)} {task.dueTime}
+                          </span>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5" />
@@ -614,11 +619,13 @@ export function StaffPortal({
                         <td className="py-3 px-4 font-mono-tabular font-semibold">{task.orderNumber}</td>
                         <td className="py-3 px-4">{task.groomName}</td>
                         <td className="py-3 px-4 text-xs text-slate-600">{task.packageType}</td>
-                        <td className="py-3 px-4 font-mono-tabular text-xs">{task.weddingDate}</td>
+                        <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
+                          {formatDate(task.weddingDate)}
+                        </td>
                         <td className="py-3 px-4 font-medium">{task.taskType}</td>
-                        <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600">
+                        <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
                           {task.actualDeliveryDate
-                            ? `${task.actualDeliveryDate} · ${task.actualDeliveryTime}`
+                            ? `${formatDate(task.actualDeliveryDate)} · ${task.actualDeliveryTime}`
                             : '—'}
                         </td>
                         <td className="py-3 px-4">
@@ -656,7 +663,9 @@ export function StaffPortal({
                       </span>
                       {d.notes && <div className="text-slate-500 mt-1">{d.notes}</div>}
                     </div>
-                    <span className="font-mono-tabular text-slate-500">{d.riyadhTimestamp}</span>
+                    <span className="font-mono-tabular text-slate-500">
+                      {formatDateTime(d.riyadhTimestamp)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -773,8 +782,8 @@ export function StaffPortal({
                         >
                           {formatSAR(p.amount)}
                         </td>
-                        <td className="py-3 px-4 font-mono-tabular text-xs">
-                          {p.paymentDate} · {p.paymentTime}
+                        <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
+                          {formatDate(p.paymentDate)} · {p.paymentTime}
                         </td>
                         <td className="py-3 px-4 text-xs">{p.paymentMethod}</td>
                         <td className="py-3 px-4 text-xs text-slate-500">
@@ -975,7 +984,7 @@ export function StaffPortal({
               <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
                 <div className="font-bold flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4 text-red-700" />
-                  ملاحظة طلب التعديل من المدير ({liveSelectedTask.revisionRequestedAtServer})
+                  ملاحظة طلب التعديل من المدير ({formatDateTime(liveSelectedTask.revisionRequestedAtServer)})
                 </div>
                 <p>{liveSelectedTask.revisionNote}</p>
               </div>
@@ -997,19 +1006,19 @@ export function StaffPortal({
               <div>
                 <div className="text-slate-500">تاريخ المناسبة</div>
                 <div className="font-mono-tabular font-semibold text-[#0B132B] mt-0.5">
-                  {liveSelectedTask.weddingDate} · {liveSelectedTask.weddingTime}
+                  {formatDate(liveSelectedTask.weddingDate)} · {liveSelectedTask.weddingTime}
                 </div>
               </div>
               <div>
                 <div className="text-slate-500">التسليم النهائي للعميل</div>
                 <div className="font-mono-tabular font-semibold text-[#0B132B] mt-0.5">
-                  {liveSelectedTask.clientDeliveryDate} · {liveSelectedTask.clientDeliveryTime}
+                  {formatDate(liveSelectedTask.clientDeliveryDate)} · {liveSelectedTask.clientDeliveryTime}
                 </div>
               </div>
               <div>
                 <div className="text-slate-500">التسليم المطلوب منك</div>
                 <div className="font-mono-tabular font-bold text-[#9B7732] mt-0.5">
-                  {liveSelectedTask.dueDate} · {liveSelectedTask.dueTime}
+                  {formatDate(liveSelectedTask.dueDate)} · {liveSelectedTask.dueTime}
                 </div>
               </div>
             </div>
@@ -1134,7 +1143,7 @@ export function StaffPortal({
               <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                 <span>
-                  تم اعتماد هذه المهمة من المدير بتاريخ ({liveSelectedTask.approvedAtServer}) وأصبحت
+                  تم اعتماد هذه المهمة من المدير بتاريخ ({formatDateTime(liveSelectedTask.approvedAtServer)}) وأصبحت
                   مؤهلة للصرف المالي.
                 </span>
               </div>
@@ -1178,7 +1187,7 @@ export function StaffPortal({
                           {pay.transferReference ? ` (${pay.transferReference})` : ''}
                         </span>
                         <span className="font-mono-tabular font-semibold">
-                          {formatSAR(pay.amount)} · {pay.paymentDate} {pay.paymentTime}
+                          {formatSAR(pay.amount)} · {formatDate(pay.paymentDate)} {pay.paymentTime}
                         </span>
                       </div>
                     ))}

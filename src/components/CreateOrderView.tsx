@@ -3,6 +3,7 @@ import { PlusCircle, CheckCircle2 } from 'lucide-react';
 import { SystemSettings, UserAccount } from '../types/models';
 import { createWeddingOrder } from '../services/artMomentService';
 import { formatSAR, getLocalRiyadhNow } from '../utils/riyadhTime';
+import { DateConversionHint } from '../context/CalendarPreferenceContext';
 
 interface CreateOrderViewProps {
   actor: UserAccount;
@@ -198,6 +199,7 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
               onChange={(e) => setWeddingDate(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
             />
+            <DateConversionHint date={weddingDate} />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">وقت الزواج *</label>
@@ -280,6 +282,7 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
               onChange={(e) => setAgreedDeliveryDate(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
             />
+            <DateConversionHint date={agreedDeliveryDate} />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">

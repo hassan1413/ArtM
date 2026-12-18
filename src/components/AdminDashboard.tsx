@@ -1,8 +1,9 @@
 import React from 'react';
 import { AlertTriangle, Clock, ArrowUpLeft } from 'lucide-react';
 import { ProductionTask, UserAccount, WeddingOrder } from '../types/models';
-import { formatRiyadhDateAr, formatSAR, getDeadlineState } from '../utils/riyadhTime';
+import { formatNumberAr, formatSAR, getDeadlineState } from '../utils/riyadhTime';
 import { OrderStatusLabel, TaskStatusLabel } from './StatusText';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface AdminDashboardProps {
   orders: WeddingOrder[];
@@ -19,6 +20,7 @@ export function AdminDashboard({
   onOpenOrder,
   onNavigateTab,
 }: AdminDashboardProps) {
+  const { formatDate } = useCalendarPreference();
   const totalOrders = orders.length;
   const newOrders = orders.filter((o) => o.orderStatus === 'new').length;
   const inProgressOrders = orders.filter(
@@ -63,15 +65,15 @@ export function AdminDashboard({
   const recentOrders = orders.slice(0, 6);
 
   const stats: { label: string; value: string; tone?: 'navy' | 'gold' | 'red' | 'green' }[] = [
-    { label: 'إجمالي الطلبات', value: String(totalOrders), tone: 'navy' },
-    { label: 'الطلبات الجديدة', value: String(newOrders) },
-    { label: 'الطلبات قيد التنفيذ', value: String(inProgressOrders) },
-    { label: 'الطلبات المكتملة', value: String(completedOrders), tone: 'green' },
-    { label: 'الطلبات المتأخرة', value: String(overdueOrders.length), tone: 'red' },
-    { label: 'مهام تنتظر التسليم', value: String(awaitingDeliveryTasks.length) },
-    { label: 'مهام تنتظر اعتماد المدير', value: String(awaitingApprovalTasks.length), tone: 'gold' },
-    { label: 'عدد الموظفين', value: String(employeesCount) },
-    { label: 'عدد المتعاونين', value: String(freelancersCount) },
+    { label: 'إجمالي الطلبات', value: formatNumberAr(totalOrders), tone: 'navy' },
+    { label: 'الطلبات الجديدة', value: formatNumberAr(newOrders) },
+    { label: 'الطلبات قيد التنفيذ', value: formatNumberAr(inProgressOrders) },
+    { label: 'الطلبات المكتملة', value: formatNumberAr(completedOrders), tone: 'green' },
+    { label: 'الطلبات المتأخرة', value: formatNumberAr(overdueOrders.length), tone: 'red' },
+    { label: 'مهام تنتظر التسليم', value: formatNumberAr(awaitingDeliveryTasks.length) },
+    { label: 'مهام تنتظر اعتماد المدير', value: formatNumberAr(awaitingApprovalTasks.length), tone: 'gold' },
+    { label: 'عدد الموظفين', value: formatNumberAr(employeesCount) },
+    { label: 'عدد المتعاونين', value: formatNumberAr(freelancersCount) },
     { label: 'إجمالي المستحقات', value: formatSAR(totalAgreed), tone: 'navy' },
     { label: 'إجمالي المبالغ المصروفة', value: formatSAR(totalPaid), tone: 'green' },
     { label: 'إجمالي المبالغ المتبقية', value: formatSAR(totalRemaining), tone: 'gold' },
@@ -213,8 +215,8 @@ export function AdminDashboard({
                           <div className="font-semibold text-[#0B132B]">{order.groomName}</div>
                           <div className="text-xs text-slate-500">{order.customerName}</div>
                         </td>
-                        <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600">
-                          {formatRiyadhDateAr(order.agreedDeliveryDate)}
+                        <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
+                          {formatDate(order.agreedDeliveryDate)}
                         </td>
                         <td className="py-3 px-4">
                           <OrderStatusLabel status={order.orderStatus} overdue={isOverdue} />
@@ -277,8 +279,8 @@ export function AdminDashboard({
                           </div>
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-700">{task.assigneeName}</td>
-                        <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600">
-                          {task.dueDate} · {task.dueTime}
+                        <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
+                          {formatDate(task.dueDate)} · {task.dueTime}
                         </td>
                         <td className="py-3 px-4">
                           <TaskStatusLabel status={task.status} overdue={isOverdue} />

@@ -9,12 +9,13 @@ import {
   UserAccount,
   WeddingOrder,
 } from '../types/models';
-import { formatSAR, getDeadlineState } from '../utils/riyadhTime';
+import { formatNumberAr, formatSAR, getDeadlineState, toArabicDigits } from '../utils/riyadhTime';
 import {
   exportReportToExcel,
   ReportTableData,
   triggerReportPdfPrint,
 } from '../utils/exportReports';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 type ReportKey =
   | 'all_orders'
@@ -53,6 +54,7 @@ interface ReportsViewProps {
 }
 
 export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps) {
+  const { calendarMode, formatDate, formatMonth } = useCalendarPreference();
   const [selectedReport, setSelectedReport] = useState<ReportKey>('all_orders');
   const [monthFilter, setMonthFilter] = useState(''); // YYYY-MM
 
@@ -77,7 +79,7 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
   }, [payments, monthFilter]);
 
   const reportData: ReportTableData = useMemo(() => {
-    const periodLabel = monthFilter ? `الفترة: ${monthFilter}` : 'جميع الفترات';
+    const periodLabel = monthFilter ? `الفترة: ${formatMonth(monthFilter)}` : 'جميع الفترات';
 
     switch (selectedReport) {
       case 'all_orders': {
@@ -88,10 +90,10 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
           subtitle: periodLabel,
           columns: ['رقم الطلب', 'العريس', 'العميل', 'تاريخ الزواج', 'الباقة', 'قيمة الباقة', 'المحصل', 'المتبقي', 'الحالة'],
           rows: filteredOrders.map((o) => [
-            o.orderNumber,
+            toArabicDigits(o.orderNumber),
             o.groomName,
             o.customerName,
-            o.weddingDate,
+            formatDate(o.weddingDate),
             o.packageType,
             o.packageTotal,
             o.clientPaidAmount,
@@ -99,7 +101,7 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
             ORDER_STATUS_LABELS[o.orderStatus],
           ]),
           summaryCards: [
-            { label: 'عدد الطلبات', value: String(filteredOrders.length) },
+            { label: 'عدد الطلبات', value: formatNumberAr(filteredOrders.length) },
             { label: 'قيمة الباقات المستحقة', value: formatSAR(totalPackages) },
             { label: 'الإيرادات النقدية المستلمة', value: formatSAR(totalCollected) },
           ],
@@ -122,7 +124,13 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
           title: 'تقرير الطلبات حسب الشهر والسنة',
           subtitle: periodLabel,
           columns: ['الشهر / السنة', 'عدد الطلبات', 'إجمالي الباقات (ر.س)', 'المحصل نقدياً (ر.س)', 'المتبقي من العملاء (ر.س)'],
-          rows: entries.map(([ym, g]) => [ym, g.count, g.total, g.paid, g.rem]),
+          rows: entries.map(([ym, g]) => [
+            ym === 'غير محدد' ? ym : formatMonth(ym),
+            g.count,
+            g.total,
+            g.paid,
+            g.rem,
+          ]),
         };
       }
 
@@ -174,11 +182,11 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
           subtitle: periodLabel,
           columns: ['رقم الطلب', 'المهمة', 'المسؤول', 'الموعد النهائي', 'الوقت', 'الحالة'],
           rows: overdue.map((t) => [
-            t.orderNumber,
+            toArabicDigits(t.orderNumber),
             t.taskType,
             t.assigneeName,
-            t.dueDate,
-            t.dueTime,
+            formatDate(t.dueDate),
+            toArabicDigits(t.dueTime),
             TASK_STATUS_LABELS[t.status],
           ]),
         };
@@ -214,12 +222,12 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
           subtitle: periodLabel,
           columns: ['رقم العملية', 'النوع', 'رقم الطلب', 'المستفيد', 'المبلغ (ر.س)', 'التاريخ', 'الطريقة', 'المعتمد'],
           rows: filteredPayments.map((p) => [
-            p.receiptNumber,
+            toArabicDigits(p.receiptNumber),
             p.entryType === 'reversal' ? 'عكس مالي' : 'صرف',
-            p.orderNumber,
+            toArabicDigits(p.orderNumber),
             p.recipientName,
             p.amount,
-            `${p.paymentDate} ${p.paymentTime}`,
+            `${formatDate(p.paymentDate)} · ${toArabicDigits(p.paymentTime)}`,
             p.paymentMethod,
             p.approvedByName,
           ]),
@@ -337,7 +345,17 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
         };
       }
     }
-  }, [selectedReport, filteredOrders, filteredTasks, filteredPayments, staff, monthFilter]);
+  }, [
+    selectedReport,
+    filteredOrders,
+    filteredTasks,
+    filteredPayments,
+    staff,
+    monthFilter,
+    calendarMode,
+    formatDate,
+    formatMonth,
+  ]);
 
   return (
     <div className="space-y-6">
@@ -444,7 +462,7 @@ export function ReportsView({ orders, tasks, staff, payments }: ReportsViewProps
                           typeof cell === 'number' ? 'font-mono-tabular font-semibold' : ''
                         }`}
                       >
-                        {cell}
+                        {typeof cell === 'number' ? formatNumberAr(cell) : cell}
                       </td>
                     ))}
                   </tr>

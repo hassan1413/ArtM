@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Printer, CheckCircle2, ClipboardList, Phone, MapPin, Calendar, Clock } from 'lucide-react';
 import { WeddingOrder } from '../types/models';
-import { formatSAR } from '../utils/riyadhTime';
+import { formatSAR, toArabicDigits } from '../utils/riyadhTime';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface ElectronicInvoiceViewProps {
   order: WeddingOrder;
@@ -17,6 +18,7 @@ export function ElectronicInvoiceView({
   justCreated = false,
   onGoToAssignTasks,
 }: ElectronicInvoiceViewProps) {
+  const { formatDate, calendarMode } = useCalendarPreference();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
 
@@ -41,7 +43,7 @@ export function ElectronicInvoiceView({
       `الإجمالي: ${order.packageTotal} SAR`,
       `المدفوع: ${order.clientPaidAmount} SAR`,
       `المتبقي: ${order.clientRemainingAmount} SAR`,
-      `تاريخ المناسبة: ${order.weddingDate}`,
+      `تاريخ المناسبة: ${formatDate(order.weddingDate)}`,
     ].join('\n');
 
     QRCode.toDataURL(qrPayload, {
@@ -76,6 +78,8 @@ export function ElectronicInvoiceView({
     order.clientPaidAmount,
     order.clientRemainingAmount,
     order.weddingDate,
+    calendarMode,
+    formatDate,
   ]);
 
   const handlePrintInvoice = () => {
@@ -90,7 +94,7 @@ export function ElectronicInvoiceView({
   };
 
   const handleCopySummary = async () => {
-    const text = `فاتورة إلكترونية ${invoiceNumber}\n${studioName}\nالطلب: ${order.orderNumber}\nالعميل: ${order.customerName} (${order.customerPhone})\nالعريس: ${order.groomName}\nالمنسق: ${coordinatorName}${order.coordinatorPhone ? ` (${order.coordinatorPhone})` : ''}\nالباقة: ${order.packageType}\nإجمالي الباقة: ${formatSAR(order.packageTotal)}\nالمستلم: ${formatSAR(order.clientPaidAmount)}\nالمتبقي: ${formatSAR(order.clientRemainingAmount)}\nتاريخ المناسبة: ${order.weddingDate} - ${order.weddingTime}`;
+    const text = `فاتورة إلكترونية ${toArabicDigits(invoiceNumber)}\n${studioName}\nالطلب: ${toArabicDigits(order.orderNumber)}\nالعميل: ${order.customerName} (${toArabicDigits(order.customerPhone)})\nالعريس: ${order.groomName}\nالمنسق: ${coordinatorName}${order.coordinatorPhone ? ` (${toArabicDigits(order.coordinatorPhone)})` : ''}\nالباقة: ${order.packageType}\nإجمالي الباقة: ${formatSAR(order.packageTotal)}\nالمستلم: ${formatSAR(order.clientPaidAmount)}\nالمتبقي: ${formatSAR(order.clientRemainingAmount)}\nتاريخ المناسبة: ${formatDate(order.weddingDate)} - ${toArabicDigits(order.weddingTime)}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopyMessage('تم نسخ ملخص الفاتورة للحافظة.');
@@ -195,7 +199,7 @@ export function ElectronicInvoiceView({
               </div>
               <div>
                 <span className="text-slate-500">تاريخ الإصدار: </span>
-                <strong className="font-mono-tabular text-[#0B132B]">{issuedDate}</strong>
+                <strong className="font-mono-tabular text-[#0B132B]">{formatDate(issuedDate)}</strong>
               </div>
               <div>
                 <span
@@ -261,7 +265,7 @@ export function ElectronicInvoiceView({
             <div className="text-[11px] font-bold text-[#9A742B] mb-1">تفاصيل الموعد والموقع</div>
             <div className="flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              <span className="font-mono-tabular">{order.weddingDate}</span>
+              <span className="font-mono-tabular">{formatDate(order.weddingDate)}</span>
               <Clock className="w-3.5 h-3.5 text-slate-400 mr-1" />
               <span className="font-mono-tabular">{order.weddingTime}</span>
             </div>
@@ -272,7 +276,7 @@ export function ElectronicInvoiceView({
             <div>
               <span className="text-slate-500">التسليم المتفق عليه: </span>
               <strong className="font-mono-tabular">
-                {order.agreedDeliveryDate} · {order.agreedDeliveryTime}
+                {formatDate(order.agreedDeliveryDate)} · {order.agreedDeliveryTime}
               </strong>
             </div>
           </div>

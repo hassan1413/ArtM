@@ -54,6 +54,7 @@ import {
 } from './StatusText';
 import { ElectronicInvoiceView } from './ElectronicInvoiceView';
 import { OrderModalInitialTab } from './OrdersListView';
+import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface OrderDetailModalProps {
   order: WeddingOrder;
@@ -76,6 +77,7 @@ export function OrderDetailModal({
   justCreated = false,
   onClose,
 }: OrderDetailModalProps) {
+  const { formatDate, formatDateTime } = useCalendarPreference();
   const orderTasks = tasks.filter((t) => t.orderId === order.id);
   const assignableStaff = staff.filter(
     (s) => (s.role === 'employee' || s.role === 'freelancer') && s.status === 'active'
@@ -747,7 +749,7 @@ export function OrderDetailModal({
                               </div>
                             )}
                             <div className="text-xs text-slate-500 font-mono-tabular">
-                              الموعد النهائي ({t.dueDateMode === 'auto' ? 'تلقائي' : 'يدوي'}): {t.dueDate}{' '}
+                              الموعد النهائي ({t.dueDateMode === 'auto' ? 'تلقائي' : 'يدوي'}): {formatDate(t.dueDate)}{' '}
                               {t.dueTime} · المستحق:{' '}
                               <span className="font-semibold text-[#0B132B]">
                                 {formatSAR(t.agreedAmount)}
@@ -756,7 +758,7 @@ export function OrderDetailModal({
                             </div>
                             {t.actualDeliveryDate && (
                               <div className="text-xs text-blue-700 font-mono-tabular">
-                                وقت تسليم المواد الفعلي: {t.actualDeliveryDate} · {t.actualDeliveryTime}
+                                وقت تسليم المواد الفعلي: {formatDate(t.actualDeliveryDate)} · {t.actualDeliveryTime}
                               </div>
                             )}
                             {t.assigneeNotes && (
@@ -994,6 +996,7 @@ export function OrderDetailModal({
                               dueDateMode === 'auto' ? 'bg-[#F6F7F9] text-[#0B132B] cursor-not-allowed' : 'bg-white'
                             }`}
                           />
+                          <DateConversionHint date={dueDate} />
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1021,7 +1024,7 @@ export function OrderDetailModal({
                             <strong className="text-[#0B132B]">
                               {DELIVERY_REFERENCE_LABELS[addAutoRuleInfo.rule.referenceBase]}
                             </strong>{' '}
-                            (<span className="font-mono-tabular">{addAutoRuleInfo.baseDateUsed}</span>) — يمكن
+                            (<span className="font-mono-tabular">{formatDate(addAutoRuleInfo.baseDateUsed)}</span>) — يمكن
                             تعديل هذه القاعدة من إعدادات المدير.
                           </>
                         ) : (
@@ -1129,7 +1132,7 @@ export function OrderDetailModal({
                   <span>
                     المتفق عليه:{' '}
                     <strong className="font-mono-tabular text-[#0B132B]">
-                      {order.agreedDeliveryDate} · {order.agreedDeliveryTime}
+                      {formatDate(order.agreedDeliveryDate)} · {order.agreedDeliveryTime}
                     </strong>
                   </span>
                   <span>
@@ -1139,7 +1142,7 @@ export function OrderDetailModal({
                     <span>
                       التسليم الفعلي:{' '}
                       <strong className="font-mono-tabular text-emerald-700">
-                        {order.actualClientDeliveryDate} · {order.actualClientDeliveryTime}
+                        {formatDate(order.actualClientDeliveryDate)} · {order.actualClientDeliveryTime}
                       </strong>
                     </span>
                   )}
@@ -1273,6 +1276,7 @@ export function OrderDetailModal({
                     onChange={(e) => setEditWeddingDate(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
                   />
+                  <DateConversionHint date={editWeddingDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">وقت الزواج *</label>
@@ -1347,6 +1351,7 @@ export function OrderDetailModal({
                     onChange={(e) => setEditAgreedDate(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
                   />
+                  <DateConversionHint date={editAgreedDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1429,7 +1434,9 @@ export function OrderDetailModal({
                         </span>
                         {d.notes && <div className="text-slate-600 mt-1">{d.notes}</div>}
                       </div>
-                      <div className="font-mono-tabular text-slate-500">{d.riyadhTimestamp}</div>
+                      <div className="font-mono-tabular text-slate-500">
+                        {formatDateTime(d.riyadhTimestamp)}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1574,6 +1581,7 @@ export function OrderDetailModal({
                       editTaskDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
                     }`}
                   />
+                  <DateConversionHint date={editTaskDueDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">الوقت</label>
@@ -1593,7 +1601,7 @@ export function OrderDetailModal({
                 <p className="text-[11px] text-slate-500">
                   تلقائي: +{editAutoRuleInfo.rule.daysOffset} يوم من{' '}
                   {DELIVERY_REFERENCE_LABELS[editAutoRuleInfo.rule.referenceBase]} (
-                  <span className="font-mono-tabular">{editAutoRuleInfo.baseDateUsed}</span>).
+                  <span className="font-mono-tabular">{formatDate(editAutoRuleInfo.baseDateUsed)}</span>).
                 </p>
               )}
             </div>

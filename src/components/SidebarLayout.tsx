@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../types/models';
+import { CalendarModeToggle } from './CalendarModeToggle';
 
 export type AdminTab =
   | 'dashboard'
@@ -198,11 +199,14 @@ export function SidebarLayout({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar Contract: Breadcrumb/Title + Primary Action */}
-        <header className="bg-white border-b border-[#E4E7EC] px-6 py-4 flex items-center justify-between gap-4 no-print">
+        <header className="bg-white border-b border-[#E4E7EC] px-6 py-4 flex flex-wrap items-center justify-between gap-3 no-print">
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold text-[#0B132B] truncate">{pageTitle}</h1>
           </div>
-          {primaryAction && <div className="shrink-0">{primaryAction}</div>}
+          <div className="flex items-center gap-3 shrink-0">
+            <CalendarModeToggle />
+            {primaryAction && <div className="shrink-0">{primaryAction}</div>}
+          </div>
         </header>
 
         <main className="flex-1 p-5 sm:p-7 max-w-[1440px] w-full mx-auto">{children}</main>

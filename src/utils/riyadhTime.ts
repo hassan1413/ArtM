@@ -77,24 +77,204 @@ export function getDeadlineState(
   return 'normal';
 }
 
-export function formatSAR(amount: number): string {
-  const safe = Number.isFinite(amount) ? amount : 0;
-  return `${new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(safe)} ر.س`;
+export type CalendarMode = 'gregorian' | 'hijri';
+
+const CALENDAR_PREF_KEY = 'art_moment_calendar_type';
+
+export function getCalendarPreference(): CalendarMode {
+  try {
+    const saved = window.localStorage.getItem(CALENDAR_PREF_KEY);
+    return saved === 'hijri' ? 'hijri' : 'gregorian';
+  } catch {
+    return 'gregorian';
+  }
 }
 
-export function formatRiyadhDateAr(dateStr?: string): string {
+export function saveCalendarPreference(mode: CalendarMode): void {
+  try {
+    window.localStorage.setItem(CALENDAR_PREF_KEY, mode);
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+
+export function toArabicDigits(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  return String(value).replace(/\d/g, (digit) => ARABIC_DIGITS[Number(digit)]);
+}
+
+export function formatNumberAr(value: number, options?: Intl.NumberFormatOptions): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  try {
+    return new Intl.NumberFormat('ar-SA-u-nu-arab', options).format(safe);
+  } catch {
+    return toArabicDigits(new Intl.NumberFormat('en-US', options).format(safe));
+  }
+}
+
+function getDateLocale(calendarMode: CalendarMode): string {
+  return calendarMode === 'hijri'
+    ? 'ar-SA-u-ca-islamic-umalqura-nu-arab'
+    : 'ar-SA-u-ca-gregory-nu-arab';
+}
+
+function createSafeDateFormatter(
+  calendarMode: CalendarMode,
+  options: Intl.DateTimeFormatOptions
+): Intl.DateTimeFormat {
+  const preferred = getDateLocale(calendarMode);
+  try {
+    return new Intl.DateTimeFormat(preferred, options);
+  } catch {
+    const fallback =
+      calendarMode === 'hijri' ? 'ar-SA-u-ca-islamic-nu-arab' : 'ar-SA-u-nu-arab';
+    return new Intl.DateTimeFormat(fallback, options);
+  }
+}
+
+export function formatSAR(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `${formatNumberAr(safe, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })} ر.س`;
+}
+
+export function formatRiyadhDateAr(
+  dateStr?: string,
+  calendarMode: CalendarMode = 'gregorian',
+  options?: { style?: 'short' | 'long' | 'numeric' }
+): string {
   if (!dateStr) return '—';
-  const parsed = new Date(`${dateStr}T12:00:00+03:00`);
-  if (Number.isNaN(parsed.getTime())) return dateStr;
-  return new Intl.DateTimeFormat('ar-SA', {
+  const trimmed = dateStr.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  const parsed = isoMatch
+    ? new Date(`${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}T12:00:00+03:00`)
+    : new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return toArabicDigits(trimmed);
+
+  const style = options?.style || 'short';
+  const fmt = createSafeDateFormatter(calendarMode, {
     timeZone: 'Asia/Riyadh',
     year: 'numeric',
-    month: 'short',
+    month: style === 'long' ? 'long' : style === 'numeric' ? '2-digit' : 'short',
+    day: style === 'numeric' ? '2-digit' : 'numeric',
+  });
+  return toArabicDigits(fmt.format(parsed));
+}
+
+export function formatRiyadhMonthAr(
+  ymStr?: string,
+  calendarMode: CalendarMode = 'gregorian'
+): string {
+  if (!ymStr) return '—';
+  const match = /^(\d{4})-(\d{2})$/.exec(ymStr.trim());
+  if (!match) return toArabicDigits(ymStr);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (calendarMode === 'gregorian') {
+    const dt = new Date(`${match[1]}-${match[2]}-15T12:00:00+03:00`);
+    const fmt = createSafeDateFormatter('gregorian', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: 'long',
+    });
+    return toArabicDigits(fmt.format(dt));
+  }
+  return formatCalendarMonthTitle(new Date(year, month - 1, 15), 'hijri');
+}
+
+export function formatRiyadhDateTimeAr(
+  value?: string,
+  calendarMode: CalendarMode = 'gregorian'
+): string {
+  if (!value) return '—';
+  const trimmed = value.trim();
+  const match = /^(\d{4}-\d{2}-\d{2})(?:\s*[·•T,\-]\s*|\s+)(\d{1,2}:\d{2}(?::\d{2})?)/.exec(trimmed);
+  if (match) {
+    const datePart = formatRiyadhDateAr(match[1], calendarMode, { style: 'short' });
+    return `${datePart} · ${toArabicDigits(match[2])}`;
+  }
+  const dateOnlyMatch = /^(\d{4}-\d{2}-\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    return formatRiyadhDateAr(dateOnlyMatch[1], calendarMode, { style: 'short' });
+  }
+  return toArabicDigits(trimmed);
+}
+
+export function getCalendarDayParts(
+  date: Date,
+  calendarMode: CalendarMode
+): { dayText: string; dayNumber: number; monthLabel: string; isFirstOfMonth: boolean } {
+  const fmt = createSafeDateFormatter(calendarMode, {
+    timeZone: 'Asia/Riyadh',
     day: 'numeric',
-  }).format(parsed);
+    month: 'long',
+  });
+  const parts = fmt.formatToParts(date);
+  let rawDay = '';
+  let monthLabel = '';
+  for (const part of parts) {
+    if (part.type === 'day') rawDay = part.value;
+    if (part.type === 'month') monthLabel = part.value;
+  }
+  const asciiDay = rawDay.replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)));
+  const dayNumber = Number(asciiDay) || date.getDate();
+  return {
+    dayText: toArabicDigits(dayNumber),
+    dayNumber,
+    monthLabel,
+    isFirstOfMonth: dayNumber === 1,
+  };
+}
+
+export function formatCalendarDayNumber(date: Date, calendarMode: CalendarMode): string {
+  return getCalendarDayParts(date, calendarMode).dayText;
+}
+
+export function formatCalendarMonthTitle(date: Date, calendarMode: CalendarMode): string {
+  if (calendarMode === 'gregorian') {
+    const fmt = createSafeDateFormatter('gregorian', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: 'long',
+    });
+    return toArabicDigits(fmt.format(date));
+  }
+
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const start = new Date(year, month, 1, 12, 0, 0);
+  const end = new Date(year, month + 1, 0, 12, 0, 0);
+
+  const fullFmt = createSafeDateFormatter('hijri', {
+    timeZone: 'Asia/Riyadh',
+    month: 'long',
+    year: 'numeric',
+  });
+  const monthFmt = createSafeDateFormatter('hijri', {
+    timeZone: 'Asia/Riyadh',
+    month: 'long',
+  });
+  const yearFmt = createSafeDateFormatter('hijri', {
+    timeZone: 'Asia/Riyadh',
+    year: 'numeric',
+  });
+
+  const startMonth = monthFmt.format(start);
+  const endMonth = monthFmt.format(end);
+  const startYear = yearFmt.format(start);
+  const endYear = yearFmt.format(end);
+
+  if (startMonth === endMonth && startYear === endYear) {
+    return toArabicDigits(fullFmt.format(start));
+  }
+  if (startYear === endYear) {
+    return toArabicDigits(`${startMonth} / ${endMonth} ${endYear}`);
+  }
+  return toArabicDigits(`${startMonth} ${startYear} / ${endMonth} ${endYear}`);
 }
 
 export function addDaysToIsoDate(dateStr: string, daysOffset: number): string {

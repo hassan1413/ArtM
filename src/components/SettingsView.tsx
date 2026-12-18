@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Save, KeyRound, Clock } from 'lucide-react';
+import { Plus, Trash2, Save, KeyRound, Clock, Calendar } from 'lucide-react';
 import {
   DEFAULT_TASK_DELIVERY_RULES,
   DEFAULT_TASK_SEGMENTS,
@@ -11,6 +11,7 @@ import {
 import { updateSystemSettings } from '../services/artMomentService';
 import { resolveRuleForTaskType } from '../utils/riyadhTime';
 import { useAuth } from '../context/AuthContext';
+import { CalendarModeToggle } from './CalendarModeToggle';
 
 export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'updatedAt'> }) {
   const { profile, changeMyPassword } = useAuth();
@@ -176,6 +177,19 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
 
   return (
     <div className="space-y-8 max-w-5xl">
+      <div className="bg-white border border-[#E4E7EC] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-bold text-[#0B132B] flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[#9B7732]" />
+            <span>نوع عرض التاريخ (ميلادي / هجري)</span>
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            يتم حفظ هذا الاختيار في متصفحك فقط لتغيير طريقة عرض التواريخ في الموقع دون تعديل أي بيانات أو إعدادات محفوظة.
+          </p>
+        </div>
+        <CalendarModeToggle compact />
+      </div>
+
       <form onSubmit={handleSaveAll} className="space-y-6">
         {savedMsg && (
           <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900">
@@ -345,7 +359,11 @@ export function SettingsView({ settings }: { settings: Omit<SystemSettings, 'upd
         <div className="flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-[#9B7732]" />
           <h3 className="text-sm font-bold text-[#0B132B]">
-            تعيين أو تغيير كلمة مرور حسابي الحالي ({profile?.username ? `@${profile.username}` : ''})
+            تعيين أو تغيير كلمة مرور حسابي الحالي (
+            <span data-keep-latin-digits="true" dir="ltr">
+              {profile?.username ? `@${profile.username}` : ''}
+            </span>
+            )
           </h3>
         </div>
         <p className="text-xs text-slate-500">

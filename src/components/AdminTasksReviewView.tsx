@@ -37,6 +37,7 @@ import {
   updateProductionTask,
 } from '../services/artMomentService';
 import { TaskStatusLabel } from './StatusText';
+import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
 
 interface AdminTasksReviewViewProps {
   orders?: WeddingOrder[];
@@ -55,6 +56,7 @@ export function AdminTasksReviewView({
   actor,
   onOpenOrder,
 }: AdminTasksReviewViewProps) {
+  const { formatDate } = useCalendarPreference();
   const [filter, setFilter] = useState<string>('awaiting_review');
   const [reviewTask, setReviewTask] = useState<ProductionTask | null>(null);
   const [mode, setMode] = useState<'approve' | 'revise'>('approve');
@@ -538,14 +540,14 @@ export function AdminTasksReviewView({
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
-                        <div>{task.dueDate} · {task.dueTime}</div>
+                        <div>{formatDate(task.dueDate)} · {task.dueTime}</div>
                         <div className="text-[10px] text-slate-400">
                           {task.dueDateMode === 'auto' ? 'تلقائي' : 'يدوي'}
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono-tabular text-xs text-blue-700 whitespace-nowrap">
                         {task.actualDeliveryDate
-                          ? `${task.actualDeliveryDate} · ${task.actualDeliveryTime}`
+                          ? `${formatDate(task.actualDeliveryDate)} · ${task.actualDeliveryTime}`
                           : '—'}
                       </td>
                       <td className="py-3 px-4 font-mono-tabular text-xs font-semibold whitespace-nowrap">
@@ -694,6 +696,7 @@ export function AdminTasksReviewView({
                     onChange={(e) => setNewDueDate(e.target.value)}
                     className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
                   />
+                  <DateConversionHint date={newDueDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">الوقت الجديد</label>
@@ -857,6 +860,7 @@ export function AdminTasksReviewView({
                       editDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
                     }`}
                   />
+                  <DateConversionHint date={editDueDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">الوقت</label>
@@ -876,7 +880,7 @@ export function AdminTasksReviewView({
                 <p className="text-[11px] text-slate-500">
                   تلقائي: +{editAutoRuleInfo.rule.daysOffset} يوم من{' '}
                   {DELIVERY_REFERENCE_LABELS[editAutoRuleInfo.rule.referenceBase]} (
-                  <span className="font-mono-tabular">{editAutoRuleInfo.baseDateUsed}</span>).
+                  <span className="font-mono-tabular">{formatDate(editAutoRuleInfo.baseDateUsed)}</span>).
                 </p>
               )}
             </div>
@@ -1174,7 +1178,7 @@ export function AdminTasksReviewView({
                     >
                       {orders.map((ord) => (
                         <option key={ord.id} value={ord.id}>
-                          {ord.orderNumber} — {ord.groomName} ({ord.weddingDate} · {ord.packageType})
+                          {ord.orderNumber} — {ord.groomName} ({formatDate(ord.weddingDate)} · {ord.packageType})
                         </option>
                       ))}
                     </select>
@@ -1306,6 +1310,7 @@ export function AdminTasksReviewView({
                             : 'bg-white'
                         }`}
                       />
+                      <DateConversionHint date={addDueDate} />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1329,7 +1334,7 @@ export function AdminTasksReviewView({
                     <p className="text-[11px] text-slate-500">
                       تلقائي: +{addAutoRuleInfo.rule.daysOffset} يوم من{' '}
                       {DELIVERY_REFERENCE_LABELS[addAutoRuleInfo.rule.referenceBase]} (
-                      <span className="font-mono-tabular">{addAutoRuleInfo.baseDateUsed}</span>).
+                      <span className="font-mono-tabular">{formatDate(addAutoRuleInfo.baseDateUsed)}</span>).
                     </p>
                   )}
                 </div>
