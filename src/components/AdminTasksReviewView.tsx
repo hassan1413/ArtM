@@ -37,7 +37,8 @@ import {
   updateProductionTask,
 } from '../services/artMomentService';
 import { TaskStatusLabel } from './StatusText';
-import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { DualDateInput } from './DualDateInput';
 
 interface AdminTasksReviewViewProps {
   orders?: WeddingOrder[];
@@ -684,19 +685,14 @@ export function AdminTasksReviewView({
               />
             </div>
             {mode === 'revise' && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    الموعد النهائي الجديد
-                  </label>
-                  <input
-                    type="date"
+                  <DualDateInput
+                    label="الموعد النهائي الجديد"
                     required
                     value={newDueDate}
-                    onChange={(e) => setNewDueDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    onChange={setNewDueDate}
                   />
-                  <DateConversionHint date={newDueDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">الوقت الجديد</label>
@@ -795,25 +791,23 @@ export function AdminTasksReviewView({
                   className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ الإسناد</label>
-                <input
-                  type="date"
-                  required
-                  value={editAssignedDate}
-                  onChange={(e) => setEditAssignedDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ البدء</label>
-                <input
-                  type="date"
-                  required
-                  value={editStartDate}
-                  onChange={(e) => setEditStartDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
-                />
+              <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <DualDateInput
+                    label="تاريخ الإسناد"
+                    required
+                    value={editAssignedDate}
+                    onChange={setEditAssignedDate}
+                  />
+                </div>
+                <div>
+                  <DualDateInput
+                    label="تاريخ البدء"
+                    required
+                    value={editStartDate}
+                    onChange={setEditStartDate}
+                  />
+                </div>
               </div>
             </div>
 
@@ -849,18 +843,13 @@ export function AdminTasksReviewView({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ التسليم</label>
-                  <input
-                    type="date"
+                  <DualDateInput
+                    label="تاريخ التسليم"
                     required
                     readOnly={editDueDateMode === 'auto'}
                     value={editDueDate}
-                    onChange={(e) => setEditDueDate(e.target.value)}
-                    className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
-                      editDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
-                    }`}
+                    onChange={setEditDueDate}
                   />
-                  <DateConversionHint date={editDueDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">الوقت</label>
@@ -1234,29 +1223,21 @@ export function AdminTasksReviewView({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        تاريخ الإسناد
-                      </label>
-                      <input
-                        type="date"
+                      <DualDateInput
+                        label="تاريخ الإسناد"
                         required
                         value={addAssignedDate}
-                        onChange={(e) => setAddAssignedDate(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                        onChange={setAddAssignedDate}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        تاريخ البدء
-                      </label>
-                      <input
-                        type="date"
+                      <DualDateInput
+                        label="تاريخ البدء"
                         required
                         value={addStartDate}
-                        onChange={(e) => setAddStartDate(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                        onChange={setAddStartDate}
                       />
                     </div>
                   </div>
@@ -1295,22 +1276,13 @@ export function AdminTasksReviewView({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        تاريخ تسليم المواد *
-                      </label>
-                      <input
-                        type="date"
+                      <DualDateInput
+                        label="تاريخ تسليم المواد *"
                         required
                         readOnly={addDueDateMode === 'auto'}
                         value={addDueDate}
-                        onChange={(e) => setAddDueDate(e.target.value)}
-                        className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
-                          addDueDateMode === 'auto'
-                            ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed'
-                            : 'bg-white'
-                        }`}
+                        onChange={setAddDueDate}
                       />
-                      <DateConversionHint date={addDueDate} />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">

@@ -277,6 +277,146 @@ export function formatCalendarMonthTitle(date: Date, calendarMode: CalendarMode)
   return toArabicDigits(`${startMonth} ${startYear} / ${endMonth} ${endYear}`);
 }
 
+export interface DateParts {
+  year: number;
+  month: number;
+  day: number;
+}
+
+export const GREGORIAN_MONTH_NAMES = [
+  'يناير',
+  'فبراير',
+  'مارس',
+  'أبريل',
+  'مايو',
+  'يونيو',
+  'يوليو',
+  'أغسطس',
+  'سبتمبر',
+  'أكتوبر',
+  'نوفمبر',
+  'ديسمبر',
+];
+
+export const HIJRI_MONTH_NAMES = [
+  'محرم',
+  'صفر',
+  'ربيع الأول',
+  'ربيع الآخر',
+  'جمادى الأولى',
+  'جمادى الآخرة',
+  'رجب',
+  'شعبان',
+  'رمضان',
+  'شوال',
+  'ذو القعدة',
+  'ذو الحجة',
+];
+
+function createSafeLatinHijriFormatter(): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    });
+  } catch {
+    return new Intl.DateTimeFormat('en-u-ca-islamic-nu-latn', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    });
+  }
+}
+
+let cachedLatinHijriFormatter: Intl.DateTimeFormat | null = null;
+function getLatinHijriFormatter(): Intl.DateTimeFormat {
+  if (!cachedLatinHijriFormatter) {
+    cachedLatinHijriFormatter = createSafeLatinHijriFormatter();
+  }
+  return cachedLatinHijriFormatter;
+}
+
+function partsToIsoDate(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function getGregorianMonthLength(year: number, month: number): number {
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return 31;
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function gregorianIsoToParts(isoDate?: string): DateParts | null {
+  if (!isoDate) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > getGregorianMonthLength(year, month)) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+export function gregorianIsoToHijriParts(isoDate?: string): DateParts | null {
+  const gParts = gregorianIsoToParts(isoDate);
+  if (!gParts) return null;
+  const dt = new Date(Date.UTC(gParts.year, gParts.month - 1, gParts.day, 12, 0, 0));
+  const formattedParts = getLatinHijriFormatter().formatToParts(dt);
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  for (const part of formattedParts) {
+    const clean = part.value.replace(/\D/g, '');
+    if (!clean) continue;
+    if (part.type === 'year') year = Number(clean);
+    else if (part.type === 'month') month = Number(clean);
+    else if (part.type === 'day') day = Number(clean);
+  }
+  if (!year || month < 1 || month > 12 || day < 1 || day > 30) return null;
+  return { year, month, day };
+}
+
+export function hijriToGregorianIso(hYear: number, hMonth: number, hDay: number): string | null {
+  if (
+    !Number.isInteger(hYear) ||
+    !Number.isInteger(hMonth) ||
+    !Number.isInteger(hDay) ||
+    hYear < 1300 ||
+    hYear > 1600 ||
+    hMonth < 1 ||
+    hMonth > 12 ||
+    hDay < 1 ||
+    hDay > 30
+  ) {
+    return null;
+  }
+
+  const approxDays = (hYear - 1) * 354.36707 + (hMonth - 1) * 29.53059 + (hDay - 1);
+  const baseDayMs = Math.round((Date.UTC(622, 6, 16) + approxDays * 86400000) / 86400000) * 86400000;
+
+  for (let offset = -10; offset <= 10; offset++) {
+    const candidateDt = new Date(baseDayMs + offset * 86400000);
+    const candidateIso = partsToIsoDate(
+      candidateDt.getUTCFullYear(),
+      candidateDt.getUTCMonth() + 1,
+      candidateDt.getUTCDate()
+    );
+    const hParts = gregorianIsoToHijriParts(candidateIso);
+    if (hParts && hParts.year === hYear && hParts.month === hMonth && hParts.day === hDay) {
+      return candidateIso;
+    }
+  }
+  return null;
+}
+
+export function getHijriMonthLength(hYear: number, hMonth: number): number {
+  return hijriToGregorianIso(hYear, hMonth, 30) ? 30 : 29;
+}
+
 export function addDaysToIsoDate(dateStr: string, daysOffset: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
   const safeDays = Math.max(0, Math.min(365, Math.round(Number(daysOffset) || 0)));

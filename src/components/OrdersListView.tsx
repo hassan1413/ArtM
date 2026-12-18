@@ -10,7 +10,8 @@ import {
 import { deleteWeddingOrder } from '../services/artMomentService';
 import { formatSAR, getDeadlineState } from '../utils/riyadhTime';
 import { OrderStatusLabel } from './StatusText';
-import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { DualDateInput } from './DualDateInput';
 
 export type OrderModalInitialTab = 'team' | 'invoice' | 'delivery' | 'edit' | 'history';
 
@@ -190,14 +191,13 @@ export function OrdersListView({
           </select>
 
           <div>
-            <input
-              type="date"
+            <DualDateInput
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+              onChange={setDateFilter}
+              allowClear
+              compact
               title="تصفية بالتاريخ"
             />
-            <DateConversionHint date={dateFilter} />
           </div>
 
           {(searchQuery || statusFilter !== 'all' || staffFilter !== 'all' || taskTypeFilter !== 'all' || dateFilter) && (

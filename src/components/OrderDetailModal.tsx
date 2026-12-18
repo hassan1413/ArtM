@@ -54,7 +54,8 @@ import {
 } from './StatusText';
 import { ElectronicInvoiceView } from './ElectronicInvoiceView';
 import { OrderModalInitialTab } from './OrdersListView';
-import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { DualDateInput } from './DualDateInput';
 
 interface OrderDetailModalProps {
   order: WeddingOrder;
@@ -923,29 +924,23 @@ export function OrderDetailModal({
                           className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg bg-white font-mono-tabular"
                         />
                       </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          تاريخ إسناد المهمة
-                        </label>
-                        <input
-                          type="date"
-                          required
-                          value={assignedDate}
-                          onChange={(e) => setAssignedDate(e.target.value)}
-                          className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg bg-white font-mono-tabular"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          موعد بدء العمل
-                        </label>
-                        <input
-                          type="date"
-                          required
-                          value={startDate}
-                          onChange={(e) => setStartDate(e.target.value)}
-                          className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg bg-white font-mono-tabular"
-                        />
+                      <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <DualDateInput
+                            label="تاريخ إسناد المهمة"
+                            required
+                            value={assignedDate}
+                            onChange={setAssignedDate}
+                          />
+                        </div>
+                        <div>
+                          <DualDateInput
+                            label="موعد بدء العمل"
+                            required
+                            value={startDate}
+                            onChange={setStartDate}
+                          />
+                        </div>
                       </div>
                     </div>
 
@@ -983,20 +978,13 @@ export function OrderDetailModal({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            تاريخ تسليم المواد *
-                          </label>
-                          <input
-                            type="date"
+                          <DualDateInput
+                            label="تاريخ تسليم المواد *"
                             required
                             readOnly={dueDateMode === 'auto'}
                             value={dueDate}
-                            onChange={(e) => setDueDate(e.target.value)}
-                            className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
-                              dueDateMode === 'auto' ? 'bg-[#F6F7F9] text-[#0B132B] cursor-not-allowed' : 'bg-white'
-                            }`}
+                            onChange={setDueDate}
                           />
-                          <DateConversionHint date={dueDate} />
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1268,15 +1256,12 @@ export function OrderDetailModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ الزواج *</label>
-                  <input
-                    type="date"
+                  <DualDateInput
+                    label="تاريخ الزواج *"
                     required
                     value={editWeddingDate}
-                    onChange={(e) => setEditWeddingDate(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    onChange={setEditWeddingDate}
                   />
-                  <DateConversionHint date={editWeddingDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">وقت الزواج *</label>
@@ -1341,17 +1326,12 @@ export function OrderDetailModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    تاريخ التسليم للعميل *
-                  </label>
-                  <input
-                    type="date"
+                  <DualDateInput
+                    label="تاريخ التسليم للعميل *"
                     required
                     value={editAgreedDate}
-                    onChange={(e) => setEditAgreedDate(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    onChange={setEditAgreedDate}
                   />
-                  <DateConversionHint date={editAgreedDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1516,25 +1496,23 @@ export function OrderDetailModal({
                   </p>
                 )}
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ الإسناد</label>
-                <input
-                  type="date"
-                  required
-                  value={editTaskAssignedDate}
-                  onChange={(e) => setEditTaskAssignedDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ البدء</label>
-                <input
-                  type="date"
-                  required
-                  value={editTaskStartDate}
-                  onChange={(e) => setEditTaskStartDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
-                />
+              <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <DualDateInput
+                    label="تاريخ الإسناد"
+                    required
+                    value={editTaskAssignedDate}
+                    onChange={setEditTaskAssignedDate}
+                  />
+                </div>
+                <div>
+                  <DualDateInput
+                    label="تاريخ البدء"
+                    required
+                    value={editTaskStartDate}
+                    onChange={setEditTaskStartDate}
+                  />
+                </div>
               </div>
             </div>
 
@@ -1570,18 +1548,13 @@ export function OrderDetailModal({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">تاريخ التسليم</label>
-                  <input
-                    type="date"
+                  <DualDateInput
+                    label="تاريخ التسليم"
                     required
                     readOnly={editTaskDueDateMode === 'auto'}
                     value={editTaskDueDate}
-                    onChange={(e) => setEditTaskDueDate(e.target.value)}
-                    className={`w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular ${
-                      editTaskDueDateMode === 'auto' ? 'bg-slate-100 text-[#0B132B] cursor-not-allowed' : 'bg-white'
-                    }`}
+                    onChange={setEditTaskDueDate}
                   />
-                  <DateConversionHint date={editTaskDueDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">الوقت</label>
@@ -1798,17 +1771,13 @@ export function OrderDetailModal({
               />
             </div>
             {reviewMode === 'revise' && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    موعد التسليم الجديد
-                  </label>
-                  <input
-                    type="date"
+                  <DualDateInput
+                    label="موعد التسليم الجديد"
                     required
                     value={newDueDate}
-                    onChange={(e) => setNewDueDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                    onChange={setNewDueDate}
                   />
                 </div>
                 <div>

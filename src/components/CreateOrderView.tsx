@@ -3,7 +3,7 @@ import { PlusCircle, CheckCircle2 } from 'lucide-react';
 import { SystemSettings, UserAccount } from '../types/models';
 import { createWeddingOrder } from '../services/artMomentService';
 import { formatSAR, getLocalRiyadhNow } from '../utils/riyadhTime';
-import { DateConversionHint } from '../context/CalendarPreferenceContext';
+import { DualDateInput } from './DualDateInput';
 
 interface CreateOrderViewProps {
   actor: UserAccount;
@@ -191,15 +191,12 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">تاريخ الزواج *</label>
-            <input
-              type="date"
+            <DualDateInput
+              label="تاريخ الزواج *"
               required
               value={weddingDate}
-              onChange={(e) => setWeddingDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
+              onChange={setWeddingDate}
             />
-            <DateConversionHint date={weddingDate} />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">وقت الزواج *</label>
@@ -272,17 +269,12 @@ export function CreateOrderView({ actor, settings, onOrderCreated }: CreateOrder
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              تاريخ التسليم النهائي للعميل *
-            </label>
-            <input
-              type="date"
+            <DualDateInput
+              label="تاريخ التسليم النهائي للعميل *"
               required
               value={agreedDeliveryDate}
-              onChange={(e) => setAgreedDeliveryDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
+              onChange={setAgreedDeliveryDate}
             />
-            <DateConversionHint date={agreedDeliveryDate} />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">

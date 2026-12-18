@@ -21,7 +21,8 @@ import {
 import { createPurchase, deletePurchase, updatePurchase } from '../services/artMomentService';
 import { formatSAR, getLocalRiyadhNow, toArabicDigits } from '../utils/riyadhTime';
 import { exportReportToExcel, triggerReportPdfPrint } from '../utils/exportReports';
-import { DateConversionHint, useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { useCalendarPreference } from '../context/CalendarPreferenceContext';
+import { DualDateInput } from './DualDateInput';
 
 interface PurchasesViewProps {
   purchases: PurchaseRecord[];
@@ -613,17 +614,12 @@ export function PurchasesView({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  تاريخ الشراء *
-                </label>
-                <input
-                  type="date"
+                <DualDateInput
+                  label="تاريخ الشراء *"
                   required
                   value={purchaseDate}
-                  onChange={(e) => setPurchaseDate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[#E4E7EC] rounded-lg font-mono-tabular"
+                  onChange={setPurchaseDate}
                 />
-                <DateConversionHint date={purchaseDate} />
               </div>
 
               <div>
